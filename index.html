@@ -350,6 +350,20 @@ async function timKiem(them){
     st.total = j.total;
     st.items = them ? st.items.concat(j.items) : j.items;
     const s = j.summary;
+    if (j.canNhapTen){
+      $('#tomLoc').innerHTML = '';
+      $('#ketQua').innerHTML = '<div class="trong">🔎 Nhập họ tên công dân (ít nhất 3 chữ cái) để tìm.</div>';
+      $('#xemThem').classList.add('hidden');
+      return;
+    }
+    if (j.soTrung > j.items.length){
+      $('#tomLoc').innerHTML = `Có <b>${so(j.soTrung)}</b> người có tên giống. Đang hiện ${so(j.items.length)} người đầu, hãy nhập đầy đủ họ tên hơn để thu hẹp.`;
+      veKetQua(); return;
+    }
+    if (j.soTrung !== undefined){
+      $('#tomLoc').innerHTML = `Tìm thấy <b>${so(j.soTrung)}</b> người.`;
+      veKetQua(); return;
+    }
     $('#tomLoc').innerHTML =
       `Trong phạm vi lọc: tổng <b>${so(s.tong)}</b> · đã tích hợp <b>${so(s.da)}</b> (chưa kiểm tra ${so(s.chuaKT)}) · còn lại <span class="r">${so(s.con)}</span>${s.vande ? ' · có vấn đề ' + so(s.vande) : ''}` +
       ` (Gia Rai ${so(s.giaraiCon)} · Kinh ${so(s.kinhCon)} · Khác ${so(s.khacCon)})<br>Đang hiển thị <b>${so(st.items.length)}</b> / ${so(j.total)} người.`;
@@ -447,7 +461,7 @@ function veThe(it, i){
 function veKetQua(){
   $('#ketQua').innerHTML = st.items.length
     ? st.items.map(veThe).join('')
-    : '<div class="trong">Không có công dân nào khớp bộ lọc.</div>';
+    : '<div class="trong">Không tìm thấy công dân nào. Kiểm tra lại họ tên hoặc bộ lọc.</div>';
   $('#xemThem').classList.toggle('hidden', st.items.length >= st.total);
 }
 
