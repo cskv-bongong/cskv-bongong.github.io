@@ -51,7 +51,7 @@
   .dan-toc b{color:var(--chu)}
   .ghi-chu-tk{font-size:12px;color:var(--phu);margin-top:8px}
 
-  .loc{display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px}
+  .loc{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:10px}
   .loc .tt-loc{grid-column:1/-1}
   .phan-doan{display:flex;border:1px solid var(--vien);border-radius:8px;overflow:hidden;background:#fff}
   .phan-doan button{flex:1;border:0;background:#fff;padding:9px 4px;cursor:pointer;font-size:13px;color:var(--phu);border-right:1px solid var(--vien)}
@@ -158,8 +158,12 @@
     <div class="the">
       <div class="loc">
         <div class="tim">
-          <label class="o" for="q">Tìm theo họ tên hoặc năm sinh</label>
-          <input type="search" id="q" placeholder="VD: Rơ Mah, 1985…" autocomplete="off">
+          <label class="o" for="q">Họ tên công dân</label>
+          <input type="search" id="q" placeholder="VD: Rơ Mah Hlin" autocomplete="off">
+        </div>
+        <div>
+          <label class="o" for="namSinh">Năm sinh</label>
+          <input type="search" id="namSinh" inputmode="numeric" maxlength="10" placeholder="VD: 1985" autocomplete="off">
         </div>
         <div>
           <label class="o" for="locThon">Thôn/làng</label>
@@ -331,6 +335,7 @@ $('#bangThon').addEventListener('click', e => {
 /* ---------- Tìm kiếm & lọc ---------- */
 let timTimer, lanTim = 0;
 $('#q').addEventListener('input', () => { clearTimeout(timTimer); timTimer = setTimeout(() => { st.q = $('#q').value.trim(); timKiem(); }, 400); });
+$('#namSinh').addEventListener('input', () => { clearTimeout(timTimer); timTimer = setTimeout(() => { st.namSinh = $('#namSinh').value.trim(); timKiem(); }, 400); });
 $('#locThon').addEventListener('change', e => { st.thon = e.target.value; timKiem(); });
 $('#locDanToc').addEventListener('change', e => { st.danToc = e.target.value; timKiem(); });
 $('#locTichHop').addEventListener('click', e => {
@@ -345,14 +350,14 @@ async function timKiem(them){
   else st.page++;
   $('#xemThem').disabled = true;
   try{
-    const j = await api('timKiem', { q: st.q, thon: st.thon, danToc: st.danToc, tichHop: st.tichHop, page: st.page });
+    const j = await api('timKiem', { q: st.q, namSinh: st.namSinh || '', thon: st.thon, danToc: st.danToc, tichHop: st.tichHop, page: st.page });
     if (id !== lanTim) return;
     st.total = j.total;
     st.items = them ? st.items.concat(j.items) : j.items;
     const s = j.summary;
     if (j.canNhapTen){
       $('#tomLoc').innerHTML = '';
-      $('#ketQua').innerHTML = '<div class="trong">🔎 Nhập họ tên công dân (ít nhất 3 chữ cái) để tìm.</div>';
+      $('#ketQua').innerHTML = '<div class="trong">🔎 Nhập họ tên công dân (ít nhất 3 chữ cái) để tìm. Có thể nhập thêm năm sinh để lọc.</div>';
       $('#xemThem').classList.add('hidden');
       return;
     }
@@ -390,14 +395,14 @@ function veThe(it, i){
   const choSua = s !== 'da' || st.role === 'admin';
   const coTheBao = s !== 'da';
   let nut = '';
-  if (choSua) nut += `<label class="nut nho phu">📎 Đính kèm ảnh minh chứng<input type="file" accept="image/*" class="hidden" data-act="anh"></label>`;
-  if (coTheBao) nut += `<button class="nut nho" data-act="bao" ${it.soAnh ? '' : 'disabled title="Cần đính kèm ít nhất 1 ảnh minh chứng"'}>✓ Báo đã tích hợp</button>`;
+  if (coTheBao) nut += `<button class="nut nho" data-act="bao">✓ Báo đã tích hợp</button>`;
+  nut += `<label class="nut nho phu">📎 Đính kèm ảnh (không bắt buộc)<input type="file" accept="image/*" class="hidden" data-act="anh"></label>`;
   if (laDuyet() && s === 'da') nut += `<button class="nut nho" data-act="kiemtra">🔍 Kiểm tra</button>`;
   else if (it.soAnh) nut += `<button class="nut nho phu" data-act="xem">Xem ảnh (${it.soAnh})</button>`;
   if (choSua) nut += `<button class="nut nho phu" data-act="gem">✨ Gemini</button>`;
   nut += `<button class="nut nho phu" data-act="gc">Ghi chú</button>`;
 
-  const goiY = coTheBao && !it.soAnh ? '<span class="goi-y">Cần đính kèm ảnh minh chứng trước.</span>' : '';
+  const goiY = '';
 
   const chanTT = [
     it.nguoiBao && `Người báo: ${esc(it.nguoiBao)}`,
@@ -413,7 +418,7 @@ function veThe(it, i){
     </div>
     <div class="tt">${tt}</div>
     ${it.hoN > 1 ? `<div class="tt">🏠 Hộ có <b>${it.hoN}</b> người · đã tích hợp <b>${it.hoDa}</b>/${it.hoN} · <a href="#" data-act="cungho">xem cùng hộ</a></div><div class="ds-ho hidden"></div>` : ''}
-    ${s === 'vande' && it.lyDo ? `<div class="ly-do">⚠ Vấn đề: ${esc(it.lyDo)}<br><small>Cần đính kèm ảnh minh chứng mới rồi báo lại.</small></div>` : ''}
+    ${s === 'vande' && it.lyDo ? `<div class="ly-do">⚠ Vấn đề: ${esc(it.lyDo)}<br><small>Kiểm tra lại rồi báo tích hợp lại.</small></div>` : ''}
     ${it.tomTat ? `<div class="tom-tat"><span class="tde">Tóm tắt ảnh – chỉ để tham khảo, không thay cho việc xem ảnh</span>${esc(it.tomTat)}</div>` : ''}
     ${it.ghiChu ? `<div class="ghi-chu">📝 ${esc(it.ghiChu)}</div>` : ''}
     <div class="hanh-dong">${nut}${goiY}</div>
@@ -549,7 +554,6 @@ $('#ketQua').addEventListener('click', async e => {
   };
 
   if (act === 'bao'){
-    if (!it.soAnh) return thongBao('Cần đính kèm ảnh minh chứng trước.', true);
     return goi('baoTichHop', {}, `Đã báo tích hợp: ${it.hoTen}`, true);
   }
   if (act === 'hople') return goi('kiemTra', { hopLe: true }, `Đã xác nhận hợp lệ: ${it.hoTen}`, true);
@@ -578,7 +582,7 @@ $('#ketQua').addEventListener('change', async e => {
     capNhatThe(i, j.item);
     const s = j.item.trangThai;
     if (j.canhBao) thongBao(j.canhBao, true);
-    else thongBao(s !== 'da' ? 'Đã lưu ảnh. Bấm "Báo đã tích hợp" để hoàn tất.' : 'Đã lưu ảnh.');
+    else thongBao('Đã lưu ảnh.');
   }catch(err){
     tb.textContent = ''; tb.classList.add('hidden'); thongBao(err.message, true);
   }
