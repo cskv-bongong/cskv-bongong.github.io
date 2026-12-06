@@ -292,7 +292,8 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const $=id=>document.getElementById(id);
 const ls={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
 
-let apiUrl=ls.get('qlhs2-api');if(apiUrl===null)apiUrl=window.QLHS_API||'';
+const FIXED_API=window.QLHS_API||'';
+let apiUrl=FIXED_API||ls.get('qlhs2-api')||'';
 let sess=ls.get('qlhs2-sess');
 let cases=[],types=[],users=[];
 let filter='todo',q='',ft='',fg='';
@@ -371,6 +372,7 @@ function toast(t){const e=$('toast');e.textContent=t;e.classList.add('on');clear
 function showLogin(){
   $('appView').hidden=true;$('loginView').hidden=false;
   $('demoBox').hidden=!!apiUrl;
+  $('apiBtn').hidden=!!FIXED_API;
   $('modeText').textContent=apiUrl?'Đăng nhập bằng tài khoản được cấp':'Đang ở chế độ dùng thử trên máy này';
 }
 async function doLogin(username,password){
