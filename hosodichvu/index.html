@@ -301,6 +301,23 @@ function coreRestore(cases, me, d, at) {
   c.log.push({at: at, by: me.name, text: 'Khôi phục hồ sơ' + (str(d.note) ? ': ' + str(d.note) : '')});
   return c;
 }
+// Đổi họ tên: cập nhật tên trong mọi hồ sơ cũ (người tiếp nhận, xử lý, xóa, lịch sử)
+function coreRenamePerson(cases, oldName, newName) {
+  if (!oldName || oldName === newName) return 0;
+  var n = 0;
+  cases.forEach(function (c) {
+    var hit = false;
+    if (c.createdBy === oldName) { c.createdBy = newName; hit = true; }
+    if (c.assignee === oldName) { c.assignee = newName; hit = true; }
+    if (c.deletedBy === oldName) { c.deletedBy = newName; hit = true; }
+    (c.log || []).forEach(function (x) { if (x.by === oldName) { x.by = newName; hit = true; } });
+    if (hit) { c._dirty = true; n++; }
+  });
+  return n;
+}
+function checkUsername(u) {
+  if (!/^[a-z0-9._-]{3,30}$/.test(u)) throw new Error('Tên đăng nhập 3–30 ký tự, chỉ gồm chữ thường không dấu, số, dấu chấm, gạch ngang, gạch dưới');
+}
 // Dữ liệu trả về theo quyền: A không thấy tiền chi và hồ sơ đã xóa; B, C thấy đủ
 function viewCases(cases, role) {
   return cases.filter(function (c) { return role !== 'A' || !c.deleted; }).map(function (c) { return role === 'A' ? hideCost(c) : c; });
@@ -370,6 +387,16 @@ function demo(action,d){
     case 'logout':case 'logoutAll':break;
     case 'loginLog':if(me.role==='A')throw new Error('Không có quyền xem nhật ký');res.log=(s.log||[]).filter(x=>me.role==='C'||x.role!=='C').slice().reverse();if(!res.log.length)res.log=[{time:now(),username:me.username,result:'Chưa có thao tác xóa/khôi phục',note:'(chế độ dùng thử)'}];break;
     case 'changePass':{const u=s.users.find(x=>x.username===me.username);if(u.pass!==d.old)throw new Error('Mật khẩu cũ không đúng');u.pass=d.password;break}
+    case 'updateProfile':{const u=s.users.find(x=>x.username===me.username);if(u.pass!==d.old)throw new Error('Mật khẩu hiện tại không đúng');
+      const nu=str(d.username).toLowerCase()||u.username,nn=str(d.name)||u.name,ch=[];
+      if(nu!==u.username){checkUsername(nu);if(s.users.some(x=>x.username.toLowerCase()===nu))throw new Error('Tên đăng nhập "'+nu+'" đã có người dùng')}
+      if(nn!==u.name&&s.users.some(x=>x!==u&&x.name.toLowerCase()===nn.toLowerCase()))throw new Error('Họ tên "'+nn+'" đã có người dùng, hãy thêm chữ để phân biệt');
+      if(d.password&&d.password.length<4)throw new Error('Mật khẩu mới cần ít nhất 4 ký tự');
+      if(nu!==u.username)ch.push('tên đăng nhập '+u.username+' → '+nu);if(nn!==u.name)ch.push('họ tên '+u.name+' → '+nn);if(d.password)ch.push('mật khẩu');
+      if(!ch.length)throw new Error('Chưa có thay đổi nào');
+      if(nn!==u.name){coreRenamePerson(s.cases,u.name,nn);s.cases.forEach(c=>delete c._dirty)}
+      u.username=nu;u.name=nn;if(d.password)u.pass=d.password;me=pub(u);res.user=me;
+      (s.log=s.log||[]).push({time:now(),username:nu,result:'Tự sửa tài khoản',note:'Đổi '+ch.join('; '),role:me.role});break}
     default:throw new Error('Thao tác không hợp lệ');
   }
   ls.set(DKEY,s);
@@ -557,9 +584,15 @@ function settings(){
    <p class="hint" style="margin:0">Mỗi dòng một thủ tục: <b>Tên thủ tục | số ngày | tiền nhận | tiền chi</b> (tiền tính bằng nghìn đồng, ví dụ 50 = 50.000đ). Giá mới chỉ áp dụng cho hồ sơ tiếp nhận sau khi lưu. Xóa tên nhóm để bỏ cả nhóm.</p>
    <div id="grpBox" class="ulist">${groupsOf().map(g=>grpCard(g,types.filter(t=>(t.group||'Khác')===g))).join('')}</div>
    <div class="row"><button class="b2" data-a="addGroup">+ Thêm nhóm</button><button class="b1" data-a="saveTypes">Lưu thủ tục</button></div>`:''}
-   <h3 style="font-size:17px;margin-top:6px">Đổi mật khẩu</h3>
-   <div class="row"><input id="pOld" type="password" placeholder="Mật khẩu cũ" aria-label="Mật khẩu cũ"><input id="pNew" type="password" placeholder="Mật khẩu mới" aria-label="Mật khẩu mới"></div>
-   <button class="b2" data-a="pass">Đổi mật khẩu</button>
+   <h3 style="font-size:17px;margin-top:6px">Tài khoản của tôi</h3>
+   <div class="type">
+    <label>Tên đăng nhập<input id="pU" value="${esc(sess.user.username)}" autocapitalize="none" autocomplete="username"></label>
+    <label>Họ và tên<input id="pN" value="${esc(sess.user.name)}"></label>
+    <label>Mật khẩu mới (để trống nếu không đổi)<input id="pNew" type="password" autocomplete="new-password"></label>
+    <label>Mật khẩu hiện tại * (bắt buộc để xác nhận)<input id="pOld" type="password" autocomplete="current-password"></label>
+    <p class="hint" style="margin:0">Đổi họ tên thì tên trong các hồ sơ cũ cũng đổi theo. Đổi mật khẩu thì các máy khác đang đăng nhập tài khoản này sẽ bị đăng xuất.</p>
+    <button class="b1" data-a="profile">Lưu thay đổi tài khoản</button>
+   </div>
    ${role==='B'?`<button class="b2" data-a="csv">Sao chép danh sách hồ sơ để dán vào Excel</button>
    <h3 style="font-size:17px;margin-top:6px">Bảo mật</h3>
    <p class="hint" style="margin:0">Mất điện thoại hoặc nghi lộ mật khẩu: bấm để đăng xuất tất cả tài khoản trên mọi máy (trừ máy này). Nhập sai mật khẩu ${5} lần sẽ bị khóa đăng nhập 15 phút.</p>
@@ -673,6 +706,9 @@ dlg.addEventListener('click',async e=>{
       dlg.querySelectorAll('.grp').forEach(el=>{const g=el.querySelector('.gName').value.trim();if(!g)return;
         el.querySelector('.gList').value.split('\n').map(l=>l.split('|')).filter(p=>p[0].trim()).forEach(p=>{const n=p[0].trim();if(seen[n])throw new Error('Thủ tục "'+n+'" bị trùng tên');seen[n]=1;const num=x=>Math.max(0,parseFloat(String(x||'').replace(',','.'))||0);t.push({group:g,name:n,days:Math.max(0,parseInt(p[1],10)||0),fee:num(p[2]),cost:num(p[3])})})});
       if(!t.length)throw new Error('Cần ít nhất 1 thủ tục');await call('saveTypes',{types:t});toast('Đã lưu '+t.length+' thủ tục');settings();return}
+    if(a==='profile'){const o=$('pOld').value;if(!o)throw new Error('Nhập mật khẩu hiện tại để xác nhận');
+      const r=await call('updateProfile',{username:$('pU').value.trim(),name:$('pN').value.trim(),password:$('pNew').value,old:o});
+      sess.user=r.user;ls.set('qlhs2-sess',sess);$('who').textContent=`${r.user.name} · Tài khoản ${r.user.role} (${ROLE_NAME[r.user.role]})`;toast('Đã lưu thay đổi tài khoản');settings();return}
     if(a==='pass'){const o=$('pOld').value,n=$('pNew').value;if(n.length<4)throw new Error('Mật khẩu mới cần ít nhất 4 ký tự');await call('changePass',{old:o,password:n});$('pOld').value=$('pNew').value='';toast('Đã đổi mật khẩu');return}
     if(a==='csv'){const h=['Mã','Họ tên','SĐT','Nhóm','Thủ tục','Ngày nhận','Hạn trả','Trạng thái','Kết quả','Người tiếp nhận','Người xử lý','Ghi chú'];
       const r=cases.map(c=>[c.code,c.name,c.phone,gOf(c),c.type,vn(c.received),vn(c.due),STATUS[c.status].label+(late(c)?' (quá hạn)':''),c.result,c.createdBy,c.assignee,c.note]);

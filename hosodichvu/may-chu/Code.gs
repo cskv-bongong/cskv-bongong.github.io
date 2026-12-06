@@ -142,6 +142,23 @@ function coreRestore(cases, me, d, at) {
   c.log.push({at: at, by: me.name, text: 'Khôi phục hồ sơ' + (str(d.note) ? ': ' + str(d.note) : '')});
   return c;
 }
+// Đổi họ tên: cập nhật tên trong mọi hồ sơ cũ (người tiếp nhận, xử lý, xóa, lịch sử)
+function coreRenamePerson(cases, oldName, newName) {
+  if (!oldName || oldName === newName) return 0;
+  var n = 0;
+  cases.forEach(function (c) {
+    var hit = false;
+    if (c.createdBy === oldName) { c.createdBy = newName; hit = true; }
+    if (c.assignee === oldName) { c.assignee = newName; hit = true; }
+    if (c.deletedBy === oldName) { c.deletedBy = newName; hit = true; }
+    (c.log || []).forEach(function (x) { if (x.by === oldName) { x.by = newName; hit = true; } });
+    if (hit) { c._dirty = true; n++; }
+  });
+  return n;
+}
+function checkUsername(u) {
+  if (!/^[a-z0-9._-]{3,30}$/.test(u)) throw new Error('Tên đăng nhập 3–30 ký tự, chỉ gồm chữ thường không dấu, số, dấu chấm, gạch ngang, gạch dưới');
+}
 // Dữ liệu trả về theo quyền: A không thấy tiền chi và hồ sơ đã xóa; B, C thấy đủ
 function viewCases(cases, role) {
   return cases.filter(function (c) { return role !== 'A' || !c.deleted; }).map(function (c) { return role === 'A' ? hideCost(c) : c; });
@@ -216,7 +233,7 @@ function caiDat() {
   // Chưa có thủ tục, hoặc danh sách cũ chưa chia nhóm → nạp danh sách mẫu theo nhóm
   if (!types.length || !types.some(function (t) { return t.group; })) writeTypes_(DEFAULT_TYPES);
   var users = rows_('TaiKhoan', H_USER);
-  if (!users.some(function (u) { return u.username === TEN_QUAN_TRI; })) {
+  if (!users.some(function (u) { return u.role === 'B'; })) {
     if (!MAT_KHAU_QUAN_TRI) throw new Error('Chưa có tài khoản quản trị: hãy điền MAT_KHAU_QUAN_TRI rồi chạy lại caiDat');
     var salt = Utilities.getUuid();
     writeRow_('TaiKhoan', H_USER, {username: TEN_QUAN_TRI, name: 'Quản trị', role: 'B', salt: salt, hash: hash_(salt, MAT_KHAU_QUAN_TRI), active: 'true'});
@@ -230,10 +247,10 @@ function caiDat() {
 function datMatKhauGiamSat() {
   if (String(MAT_KHAU_GIAM_SAT).length < 8) throw new Error('Gõ mật khẩu (ít nhất 8 ký tự) vào MAT_KHAU_GIAM_SAT rồi chạy lại');
   var salt = Utilities.getUuid(), hash = hash_(salt, MAT_KHAU_GIAM_SAT);
-  var ex = rows_('TaiKhoan', H_USER).filter(function (u) { return u.username === TEN_GIAM_SAT; })[0];
-  if (ex) { ex.role = 'C'; ex.salt = salt; ex.hash = hash; ex.active = 'true'; writeRow_('TaiKhoan', H_USER, ex, ex._row); revokeSessions_(TEN_GIAM_SAT); }
+  var ex = rows_('TaiKhoan', H_USER).filter(function (u) { return u.role === 'C'; })[0];
+  if (ex) { ex.salt = salt; ex.hash = hash; ex.active = 'true'; writeRow_('TaiKhoan', H_USER, ex, ex._row); revokeSessions_(ex.username); }
   else writeRow_('TaiKhoan', H_USER, {username: TEN_GIAM_SAT, name: 'Giám sát', role: 'C', salt: salt, hash: hash, active: 'true'});
-  logLogin_(TEN_GIAM_SAT, ex ? 'Đặt lại mật khẩu giám sát' : 'Tạo tài khoản giám sát', 'Chạy từ Apps Script', 'C');
+  logLogin_(ex ? ex.username : TEN_GIAM_SAT, ex ? 'Đặt lại mật khẩu giám sát' : 'Tạo tài khoản giám sát', 'Chạy từ Apps Script', 'C');
   Logger.log('Xong. Giờ hãy XÓA mật khẩu trong MAT_KHAU_GIAM_SAT và bấm Lưu.');
 }
 
@@ -314,6 +331,24 @@ function login_(d) {
   return {ok: true, token: token, user: pubUser_(u)};
 }
 
+function renameEverywhere_(oldName, newName, cases) {
+  if (!oldName || oldName === newName) return 0;
+  var n = coreRenamePerson(cases, oldName, newName);
+  cases.forEach(function (c) { if (c._dirty) { delete c._dirty; saveCase_(c); } });
+  return n;
+}
+function moveSessions_(oldU, newU) {
+  var p = props_(), all = p.getProperties();
+  Object.keys(all).forEach(function (k) {
+    if (k.indexOf('t_') !== 0) return;
+    var s = {}; try { s = JSON.parse(all[k]); } catch (e) {}
+    if (s.username === oldU) { s.username = newU; p.setProperty(k, JSON.stringify(s)); }
+  });
+}
+function nameTaken_(users, name, exceptUser) {
+  return users.some(function (x) { return x.username !== exceptUser && str(x.name).toLowerCase() === str(name).toLowerCase(); });
+}
+
 function auth_(token) {
   var props = PropertiesService.getScriptProperties();
   var raw = token && props.getProperty('t_' + token);
@@ -368,16 +403,23 @@ function handle_(d) {
       var un = str(d.username);
       if (!un) throw new Error('Thiếu tên đăng nhập');
       if (d.role !== 'A' && d.role !== 'B') throw new Error('Quyền không hợp lệ');
+      un = un.toLowerCase();
       var us = rows_('TaiKhoan', H_USER), ex = us.filter(function (x) { return x.username === un; })[0];
       if (ex && ex.role === 'C') throw new Error('Tên đăng nhập này đã được dùng');
       if (ex) {
         if (un === me.username && (d.role !== 'B' || d.active === false)) throw new Error('Không thể tự hạ quyền hoặc khóa chính mình');
-        ex.name = str(d.name) || ex.name; ex.role = d.role; ex.active = d.active === false ? 'false' : 'true';
+        var oldName = ex.name, newName = str(d.name) || ex.name;
+        if (newName !== oldName && nameTaken_(us, newName, un)) throw new Error('Họ tên "' + newName + '" đã có người dùng, hãy thêm chữ để phân biệt');
+        ex.name = newName; ex.role = d.role; ex.active = d.active === false ? 'false' : 'true';
+        if (newName !== oldName) { renameEverywhere_(oldName, newName, cases); cases = loadCases_(); logLogin_(me.username, 'Sửa họ tên tài khoản ' + un, oldName + ' → ' + newName, me.role); }
+        if (d.password) logLogin_(me.username, 'Đặt lại mật khẩu tài khoản ' + un, '', me.role);
         if (d.password) { ex.salt = Utilities.getUuid(); ex.hash = hash_(ex.salt, String(d.password)); }
         writeRow_('TaiKhoan', H_USER, ex, ex._row);
         if (d.password || ex.active === 'false') revokeSessions_(un, un === me.username ? d.token : null);
       } else {
         if (!d.password) throw new Error('Tài khoản mới cần mật khẩu');
+        checkUsername(un);
+        if (nameTaken_(us, str(d.name) || un, '')) throw new Error('Họ tên này đã có người dùng, hãy thêm chữ để phân biệt');
         var salt = Utilities.getUuid();
         writeRow_('TaiKhoan', H_USER, {username: un, name: str(d.name) || un, role: d.role, salt: salt, hash: hash_(salt, String(d.password)), active: 'true'});
       }
@@ -389,6 +431,28 @@ function handle_(d) {
       mu.salt = Utilities.getUuid(); mu.hash = hash_(mu.salt, String(d.password));
       writeRow_('TaiKhoan', H_USER, mu, mu._row);
       revokeSessions_(me.username, d.token);
+      break;
+    case 'updateProfile':
+      var all = rows_('TaiKhoan', H_USER), mine = all.filter(function (x) { return x.username === me.username; })[0];
+      if (hash_(mine.salt, String(d.old || '')) !== mine.hash) throw new Error('Mật khẩu hiện tại không đúng');
+      var nu = str(d.username).toLowerCase() || mine.username, nn = str(d.name) || mine.name, changes = [];
+      if (nu !== mine.username) {
+        checkUsername(nu);
+        if (all.some(function (x) { return x.username.toLowerCase() === nu; })) throw new Error('Tên đăng nhập "' + nu + '" đã có người dùng');
+      }
+      if (nn !== mine.name && nameTaken_(all, nn, mine.username)) throw new Error('Họ tên "' + nn + '" đã có người dùng, hãy thêm chữ để phân biệt');
+      if (d.password && String(d.password).length < 4) throw new Error('Mật khẩu mới cần ít nhất 4 ký tự');
+      var oldU = mine.username, oldN = mine.name;
+      if (nu !== oldU) { mine.username = nu; changes.push('tên đăng nhập ' + oldU + ' → ' + nu); }
+      if (nn !== oldN) { mine.name = nn; changes.push('họ tên ' + oldN + ' → ' + nn); }
+      if (d.password) { mine.salt = Utilities.getUuid(); mine.hash = hash_(mine.salt, String(d.password)); changes.push('mật khẩu'); }
+      if (!changes.length) throw new Error('Chưa có thay đổi nào');
+      writeRow_('TaiKhoan', H_USER, mine, mine._row);
+      if (nu !== oldU) moveSessions_(oldU, nu);
+      if (d.password) revokeSessions_(nu, d.token);
+      if (nn !== oldN) { renameEverywhere_(oldN, nn, cases); cases = loadCases_(); }
+      logLogin_(nu, 'Tự sửa tài khoản', 'Đổi ' + changes.join('; '), me.role);
+      me = pubUser_(mine); res.user = me;
       break;
     case 'logoutAll':
       onlyB();
