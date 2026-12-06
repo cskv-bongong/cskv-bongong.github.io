@@ -398,7 +398,7 @@ function veThe(it, i){
     it.gioiTinh && esc(it.gioiTinh),
     it.thon && `Thôn: <b>${esc(it.thon)}</b>`,
     it.danToc && `Dân tộc: <b>${esc(it.danToc)}</b>`,
-    it.sdt && `ĐT: <b>${esc(it.sdt)}</b>`
+    it.sdt && `ĐT: <b>${esc(/^\d{9}$/.test(it.sdt) ? '0' + it.sdt : it.sdt)}</b>`
   ].filter(Boolean).join(' · ');
 
   const choSua = s !== 'da' || st.role === 'admin';
