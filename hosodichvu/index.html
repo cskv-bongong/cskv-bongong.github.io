@@ -112,9 +112,10 @@ body:has(#appView:not([hidden])){padding-bottom:calc(78px + env(safe-area-inset-
     <button class="ibtn" id="refreshBtn" aria-label="Tải lại dữ liệu"><svg class="i"><use href="#ic-ref"/></svg></button>
   </div>
 </header>
-<div class="band"></div>
-<div class="wrap">
+<div class="band"><div class="wrap hero deskonly" id="hero"></div></div>
+<div class="wrap top">
   <button class="todo" id="todo"></button>
+  <div class="kpis deskonly" id="kpis"></div>
   <div class="chips" id="chips"></div>
 </div>
 
@@ -176,12 +177,12 @@ body:has(#appView:not([hidden])){padding-bottom:calc(78px + env(safe-area-inset-
   <div class="mode" id="modeLine"></div>
 </main>
 <button class="fab" id="newBtn" aria-label="Tiếp nhận hồ sơ mới"><svg class="i"><use href="#ic-plus"/></svg>Tiếp nhận</button>
-<nav class="nav" aria-label="Điều hướng"><div class="in">
+<nav class="nav" aria-label="Điều hướng"><div class="sidebrand deskonly"><div class="lg"><svg class="i"><use href="#ic-folder"/></svg></div><div><b>Hồ sơ</b><span id="sideWho"></span></div></div><div class="in">
   <button id="navList" class="on"><svg class="i"><use href="#ic-list"/></svg>Hồ sơ</button>
   <button id="repBtn" hidden><svg class="i"><use href="#ic-chart"/></svg>Báo cáo</button>
   <button id="setBtn"><svg class="i"><use href="#ic-set"/></svg>Cài đặt</button>
   <button id="outBtn"><svg class="i"><use href="#ic-out"/></svg>Đăng xuất</button>
-</div></nav>
+</div><div class="sidecard deskonly" id="sidecard"></div></nav>
 </div>
 
 <style>
@@ -232,6 +233,108 @@ textarea{min-height:70px;resize:vertical}
 .toast.on{opacity:1}
 .busy{position:fixed;top:0;left:0;height:3px;background:#7fb2f5;width:30%;z-index:30;animation:ld 1s infinite linear}
 @keyframes ld{from{transform:translateX(-100%)}to{transform:translateX(400%)}}
+</style>
+<style>
+/* ===== Giao diện màn hình rộng (máy tính, từ 1024px) =====
+   Điện thoại và bản APK không chịu ảnh hưởng của khối này.
+   LAYOUT: menu dọc bên trái, dải xanh chào mừng có hoa văn, 4 ô số liệu, hồ sơ xếp thành lưới thẻ */
+.deskonly{display:none}
+@media (min-width:1024px){
+  .deskonly{display:block}
+  :root{--side:260px}
+  body:has(#appView:not([hidden])){padding:0 0 0 var(--side);
+    background-image:radial-gradient(circle at 1px 1px,rgba(11,79,156,.10) 1px,transparent 0);background-size:22px 22px;background-attachment:fixed}
+  .wrap{max-width:none;padding:0 32px}
+  /* Thanh tiêu đề trên cùng */
+  .appbar{margin-left:calc(var(--side) * -1);padding:12px 0;background:linear-gradient(90deg,#0b4f9c,#1366c9 70%,#2f80e0)}
+  .appbar .wrap{padding-left:calc(var(--side) + 32px)}
+  .appbar .logo,.appbar .tt h1{display:none}
+  .appbar .tt .who{font-size:14px;color:#dbe8fb}
+  .appbar .tt::before{content:"Hệ thống theo dõi tiếp nhận và trả kết quả hồ sơ";display:block;font-weight:600;font-size:16px}
+  /* Dải xanh chào mừng, có hoa văn chìm và hai vòng tròn trang trí */
+  .band{margin-left:calc(var(--side) * -1);height:auto;border-radius:0;position:relative;overflow:hidden;
+    background:linear-gradient(115deg,#0b4f9c 0%,#1366c9 55%,#3f93ec 100%);padding:22px 0 64px}
+  .band::before{content:"";position:absolute;inset:0;opacity:.5;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cg fill='none' stroke='%23ffffff' stroke-opacity='.16' stroke-width='1.2'%3E%3Cpath d='M0 60h120M60 0v120'/%3E%3Ccircle cx='60' cy='60' r='26'/%3E%3C/g%3E%3C/svg%3E")}
+  .band::after{content:"";position:absolute;right:-90px;top:-120px;width:360px;height:360px;border-radius:50%;
+    background:radial-gradient(circle at 30% 30%,rgba(255,255,255,.22),rgba(255,255,255,0) 70%)}
+  .band .wrap{padding-left:calc(var(--side) + 32px);position:relative;z-index:1;display:flex;justify-content:space-between;align-items:flex-end;gap:24px;color:#fff}
+  .hero h2{font-size:26px;letter-spacing:-.2px}
+  .hero p{margin:4px 0 0;color:#d7e6fb;font-size:14.5px}
+  .hero .day{text-align:right;font-size:13.5px;color:#d7e6fb;flex:none}
+  .hero .day b{display:block;font-size:22px;color:#fff;font-weight:700}
+  /* Hàng số liệu đè lên dải xanh */
+  .wrap.top{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:start;margin-top:-44px;position:relative;z-index:2}
+  .todo{margin:0;padding:18px;border-radius:20px;box-shadow:0 10px 30px rgba(11,79,156,.18)}
+  .todo b{font-size:40px}
+  .kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+  .kpi3{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px 16px;text-align:left;font-weight:400;
+    box-shadow:0 8px 24px rgba(11,79,156,.10);position:relative;overflow:hidden;display:block;width:100%;min-height:86px}
+  .kpi3 b{display:block;font-size:30px;line-height:1.1;font-weight:700;font-variant-numeric:tabular-nums}
+  .kpi3 span{font-size:13px;color:var(--mut)}
+  .kpi3::after{content:"";position:absolute;right:-24px;bottom:-24px;width:84px;height:84px;border-radius:50%;background:currentColor;opacity:.08}
+  .kpi3.c1{color:var(--acc)}.kpi3.c2{color:light-dark(#5b2d91,#cfb2f2)}.kpi3.c3{color:var(--warn)}
+  .kpi3 b{color:inherit}.kpi3:hover{transform:translateY(-2px);transition:transform .15s}
+  .chips{grid-column:1/-1;flex-wrap:wrap;overflow:visible;margin:0;padding:4px 0 0}
+  /* Ô tìm kiếm và bộ lọc nằm trên một hàng */
+  .tools{margin:16px 0 14px}
+  .fbox{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .fbox .full{grid-column:auto}
+  .fbox label.full:first-of-type{grid-column:1/-1}
+  /* Lưới thẻ hồ sơ */
+  .list{grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:14px;padding-bottom:28px}
+  .case{border-radius:18px;padding:16px 16px 16px 18px;transition:transform .15s,box-shadow .15s;position:relative}
+  .case::before{content:"";position:absolute;left:0;top:0;bottom:0;width:5px;border-radius:18px 0 0 18px;background:var(--line)}
+  .case:has(.p-run)::before{background:#11734a}.case:has(.p-new)::before{background:var(--acc)}
+  .case:has(.p-hold)::before{background:var(--amb)}.case:has(.p-ret)::before{background:#7b4fc0}
+  .case:has(.p-late)::before{background:var(--warn)}
+  .case:hover{transform:translateY(-3px);box-shadow:0 14px 30px rgba(11,79,156,.16)}
+  .case.mine{border-left:1px solid var(--line)}
+  .r1 .pill{align-self:flex-start}
+  .empty{grid-column:1/-1}
+  .mode{padding-bottom:28px}
+  /* Menu dọc bên trái */
+  .nav{top:0;bottom:0;right:auto;width:var(--side);border-top:0;border-right:1px solid var(--line);
+    padding:16px 14px;display:flex;flex-direction:column;align-items:stretch;z-index:9;
+    background:linear-gradient(180deg,light-dark(#fff,#151d2a),light-dark(#eef4fd,#101826))}
+  .nav .in{flex-direction:column;gap:6px;max-width:none;width:100%}
+  .nav button{flex:none;display:flex;align-items:center;justify-content:flex-start;gap:12px;
+    min-height:48px;padding:0 14px;font-size:15px;border-radius:14px;text-align:left}
+  .nav button svg{padding:0;width:22px;height:22px;background:none!important}
+  .nav button:hover{background:light-dark(#e8f0fc,#1b2740)}
+  .nav button.on{background:light-dark(#e3edfc,#1c2f4f)}
+  .sidebrand{display:flex;align-items:center;gap:12px;padding:6px 10px 18px}
+  .sidebrand .lg{width:42px;height:42px;border-radius:13px;flex:none;display:grid;place-items:center;
+    background:linear-gradient(145deg,#0b4f9c,#3f93ec);box-shadow:0 6px 16px rgba(11,79,156,.35)}
+  .sidebrand .lg svg{width:24px;height:24px;stroke:#fff}
+  .sidebrand b{display:block;font-size:19px;line-height:1.1}
+  .sidebrand span{font-size:12.5px;color:var(--mut)}
+  .sidecard{margin-top:auto;border-radius:18px;padding:16px;color:#fff;position:relative;overflow:hidden;
+    background:linear-gradient(150deg,#0b4f9c,#2f80e0);box-shadow:0 10px 26px rgba(11,79,156,.3)}
+  .sidecard::after{content:"";position:absolute;right:-34px;bottom:-40px;width:140px;height:140px;border-radius:50%;background:rgba(255,255,255,.13)}
+  .sidecard .t{font-size:12.5px;color:#d7e6fb}
+  .sidecard b{display:block;font-size:34px;line-height:1.1;font-weight:700}
+  .sidecard .ln{position:relative;z-index:1;display:flex;justify-content:space-between;font-size:12.5px;color:#d7e6fb;margin-top:8px;gap:8px}
+  .sidecard .ln em{font-style:normal;font-weight:700;color:#fff}
+  .fab{right:32px;bottom:28px;box-shadow:0 12px 28px rgba(19,102,201,.45)}
+  .toast{bottom:32px;left:calc(50% + var(--side)/2)}
+  /* Hộp chi tiết rộng hơn, bo góc đều */
+  dialog{max-width:760px;border-radius:22px;margin:auto}
+  .info{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media (min-width:1280px){
+  /* Màn hình rộng hơn: ô số liệu nằm cạnh ô "Cần bạn xử lý", bộ lọc dồn về một hàng */
+  .wrap.top{grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:16px}
+  .chips{grid-column:1/-1}
+  .tools{grid-template-columns:minmax(0,1.8fr) minmax(0,1fr) minmax(0,1fr) auto}
+  .srch,.ftog{grid-column:auto}
+  .ftog{padding:0 18px;white-space:nowrap}
+  .fbox{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .fbox label.full:first-of-type{grid-column:auto}
+}
+@media (min-width:1500px){
+  .list{grid-template-columns:repeat(auto-fill,minmax(360px,1fr))}
+}
 </style>
 <dialog id="dlg"></dialog>
 <div class="toast" id="toast"></div>
@@ -627,6 +730,24 @@ $('refreshBtn').onclick=()=>call('list').then(()=>{render();toast('Đã cập nh
 const late=c=>!c.deleted&&c.due&&c.status!=='DA_TRA'&&diff(c.due,today())<0;
 const live=()=>cases.filter(c=>!c.deleted);
 const mine=c=>sess&&!c.deleted&&STATUS[c.status]&&STATUS[c.status].owner===sess.user.role;
+// ===== Phần riêng cho màn hình rộng: lời chào, ô số liệu, thẻ tổng ở menu trái =====
+// (CSS ẩn các phần này trên điện thoại nên bản APK không đổi)
+const THU=['Chủ nhật','Thứ Hai','Thứ Ba','Thứ Tư','Thứ Năm','Thứ Sáu','Thứ Bảy'];
+function chaoGio(){const h=new Date().getHours();return h<11?'Chào buổi sáng':h<13?'Chào buổi trưa':h<18?'Chào buổi chiều':'Chào buổi tối'}
+function deskHeader(cnt,role){
+  const t=today(),d=new Date(t+'T00:00:00');
+  const ngay=THU[d.getDay()]+', '+vn(t);
+  const u=sess.user;
+  $('sideWho').textContent=ROLE_NAME[role]||'';
+  $('hero').innerHTML=`<div><h2>${esc(chaoGio())}, ${esc(u.name||u.username)}</h2>
+    <p>Hôm nay có ${cnt.all} hồ sơ đang theo dõi${cnt.late?` · <b>${cnt.late}</b> hồ sơ đã quá hạn`:' · không có hồ sơ quá hạn'}</p></div>
+    <div class="day">Hôm nay<b>${esc(ngay)}</b></div>`;
+  const K=[['DANG_XL','Đang xử lý','c1'],['CHO_TRA','Chờ trả kết quả','c2'],['late','Quá hạn','c3']];
+  $('kpis').innerHTML=K.map(([k,l,c])=>`<button class="kpi3 ${c}" data-f="${k}"><b>${cnt[k]||0}</b><span>${l}</span></button>`).join('');
+  $('sidecard').innerHTML=`<span class="t">Tổng hồ sơ đang theo dõi</span><b>${cnt.all}</b>
+    <div class="ln"><span>Đã trả kết quả</span><em>${cnt.DA_TRA||0}</em></div>
+    <div class="ln"><span>Quá hạn</span><em>${cnt.late||0}</em></div>`;
+}
 function render(){
   if(!sess)return;
   const role=sess.user.role;
@@ -636,6 +757,7 @@ function render(){
   $('todo').hidden=role==='C';
   $('todo').className='todo'+(filter==='todo'?' on':'');
   $('todo').innerHTML=`<div><div class="t">Cần bạn xử lý</div><div class="s">${todoText}</div></div><b>${cnt.todo}</b>`;
+  deskHeader(cnt,role);
   const C=[['all','Tất cả'],...Object.keys(STATUS).map(k=>[k,STATUS[k].label]),['late','Quá hạn']].concat(role!=='A'?[['deleted','Đã xóa']]:[]);
   $('chips').innerHTML=C.map(([k,l])=>`<button class="chip ${filter===k?'on':''} ${k==='late'?'w':''}" data-f="${k}">${l}<b>${cnt[k]||0}</b></button>`).join('');
   $('fg').innerHTML='<option value="">Tất cả nhóm thủ tục</option>'+groupsOf().map(g=>`<option ${fg===g?'selected':''}>${esc(g)}</option>`).join('');
@@ -676,6 +798,7 @@ function card(c){
   <div class="r2"><span>${c.status==='BO_SUNG'?'Cần bổ sung: '+esc(((c.log.slice().reverse().find(x=>/^Yêu cầu bổ sung/.test(x.text))||{}).text||'').replace(/^[^:]*:\s*/,'')):c.assignee?'Xử lý: '+esc(c.assignee):'Tiếp nhận: '+esc(c.createdBy)}</span><span class="due ${late(c)?'late':''}">${dueText(c)}</span></div></button>`;
 }
 $('chips').onclick=e=>{const b=e.target.closest('[data-f]');if(b){filter=b.dataset.f;render()}};
+$('kpis').onclick=e=>{const b=e.target.closest('[data-f]');if(b){filter=b.dataset.f;render()}};
 $('todo').onclick=()=>{filter='todo';render()};
 $('list').onclick=e=>{if(e.target.closest('#arcBtn')){searchArchive().catch(err=>toast(err.message));return}const b=e.target.closest('.case');if(b)detail(b.dataset.id)};
 $('q').oninput=e=>{q=e.target.value;if(q&&filter==='todo')filter='all';render()};
