@@ -66,8 +66,14 @@ var DEFAULT_TYPES = [
   {group: 'Tư pháp', name: 'Cấp bản sao trích lục hộ tịch', days: 1, fee: 0, cost: 0}
 ];
 function atToDate(at) { var m = String(at || '').match(/(\d{2})\/(\d{2})\/(\d{4})/); return m ? m[3] + '-' + m[2] + '-' + m[1] : ''; }
-// Ngày dạng yyyy-mm-dd (chặn dữ liệu lạ, chống chèn mã qua ô ngày)
-function isYmd(s) { return /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && !isNaN(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10))); }
+// Ngày dạng yyyy-mm-dd (chặn dữ liệu lạ, chống chèn mã qua ô ngày).
+// Ngày phải có thật: 31/02 hay tháng 13 bị loại (dựng lại ngày rồi so với chuỗi ban đầu)
+function isYmd(s) {
+  s = String(s || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  var d = new Date(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)));
+  return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
 function addDaysYmd(s, n) { var d = new Date(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10) + (Number(n) || 0))); return d.toISOString().slice(0, 10); }
 // ----- Ngày làm việc: trừ thứ Bảy, Chủ nhật và ngày nghỉ lễ -----
 // Ngày lễ dương lịch cố định (tự áp dụng mọi năm, từ năm ghi bên cạnh)
@@ -106,6 +112,8 @@ function foldVN(s) { return String(s == null ? '' : s).normalize('NFD').replace(
 // Số điện thoại di động Việt Nam (bỏ dấu cách, chấm, gạch trước khi kiểm tra)
 var SDT_MAU = /^(0|\+84)(3[2-9]|5[25689]|7[06-9]|8[1-9]|9[0-46-9])[0-9]{7}$/;
 function cleanPhone(v) { return str(v).replace(/[\s.\-()]/g, ''); }
+// Cách viết còn lại của cùng một số (0905… ↔ +84905…) để tìm kiếm ra cả hai
+function phoneAlt(v) { var p = cleanPhone(v); return p.indexOf('+84') === 0 ? '0' + p.slice(3) : (p.charAt(0) === '0' ? '+84' + p.slice(1) : p); }
 function checkPhone(v) { var p = cleanPhone(v); if (!p) throw new Error('Bắt buộc nhập số điện thoại'); if (!SDT_MAU.test(p)) throw new Error('Số điện thoại không hợp lệ (ví dụ 0905123456 hoặc +84905123456)'); return p; }
 // Mã hồ sơ tự cấp theo ngày tiếp nhận: HS-yyyymmdd-số thứ tự trong ngày (vd HS-20261207-001)
 function nextCode(cases, received) {
@@ -119,6 +127,12 @@ function nextCode(cases, received) {
 // Quá hạn: chưa trả, chưa xóa, hạn trả trước hôm nay
 function isLate(c, today) { return !c.deleted && !!c.due && c.status !== 'DA_TRA' && String(c.due) < String(today); }
 function hasLateNote(c) { return (c.log || []).some(function (x) { return x.late; }); }
+// Ai đang giữ hồ sơ: bộ phận của trạng thái hiện tại (B toàn quyền nên luôn giữ được)
+function isHolder(role, c) {
+  if (role === 'C' || c.deleted) return false;
+  var st = STATUS[c.status];
+  return !!st && (role === 'B' || st.owner === role);
+}
 // Giới hạn độ dài (mỗi ô Google Sheet tối đa 50.000 ký tự)
 var MAX_LEN = {code: 50, name: 100, phone: 20, note: 1000};
 function lim(v, k, label) { var s = str(v); if (s.length > MAX_LEN[k]) throw new Error(label + ' tối đa ' + MAX_LEN[k] + ' ký tự'); return s; }
@@ -170,7 +184,7 @@ function coreUpdate(cases, me, d, at) {
   c.log.push({at: at, by: me.name, text: 'Sửa thông tin hồ sơ: ' + ch.join('; ')});
   return c;
 }
-// Hồ sơ quá hạn: người đang giữ phải ghi lý do khi thao tác; đã có ghi chú trễ hạn ở bước trước thì không bắt buộc nữa
+// Hồ sơ quá hạn: người đang giữ phải ghi lý do khi thao tác; đã có ghi chú trễ hạn của bộ phận đang giữ ở bước trước thì không bắt buộc nữa
 function needLateNote(c, at) { return isLate(c, atToDate(at)) && !hasLateNote(c); }
 function coreAct(cases, me, d, at) {
   noC(me);
@@ -180,7 +194,8 @@ function coreAct(cases, me, d, at) {
   if (d.act === 'ghichu') {
     if (!note) throw new Error('Chưa nhập nội dung ghi chú');
     var e = {at: at, by: me.name, text: 'Ghi chú: ' + note};
-    if (late) e.late = 1;
+    // Chỉ ghi chú của bộ phận ĐANG GIỮ hồ sơ mới tính là lý do trễ hạn
+    if (late && isHolder(me.role, c)) e.late = 1;
     c.log.push(e);
     c.updatedAt = at;
     return c;
@@ -604,7 +619,11 @@ function handle_(d) {
     case 'archive':
       var qq = foldVN(str(d.q));
       if (qq.length < 2) throw new Error('Nhập ít nhất 2 ký tự để tìm trong lưu trữ');
-      var arc = rows_('LuuTru', H_CASE).filter(function (c) { return foldVN([c.code, c.name, c.phone].join(' ')).indexOf(qq) >= 0; }).slice(-50);
+      var qp = foldVN(cleanPhone(d.q)); // gõ SĐT có dấu cách vẫn tìm được
+      var arc = rows_('LuuTru', H_CASE).filter(function (c) {
+        var hay = foldVN([c.code, c.name, c.phone, phoneAlt(c.phone)].join(' '));
+        return hay.indexOf(qq) >= 0 || (qp.length >= 2 && hay.indexOf(qp) >= 0);
+      }).slice(-50);
       arc.forEach(function (c) { try { c.log = JSON.parse(c.log || '[]'); } catch (e) { c.log = []; } });
       res.archive = viewCases(arc.map(clean_), me.role);
       break;
