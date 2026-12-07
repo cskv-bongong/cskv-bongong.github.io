@@ -678,7 +678,7 @@ function form(id){
   const fillTypes=()=>{const g=f.group.value;f.type.innerHTML=types.filter(t=>(t.group||'Khác')===g).map(t=>`<option ${c&&c.type===t.name?'selected':''}>${esc(t.name)}</option>`).join('')||(c?`<option selected>${esc(c.type)}</option>`:'')};
   fillTypes();showFee();
   if(!c){f.group.onchange=()=>{fillTypes();recalc()};f.type.onchange=recalc;f.received.onchange=recalc;recalc()}
-  f.onsubmit=async e=>{e.preventDefault();const v=Object.fromEntries(new FormData(f));if(!c&&!v.type){$('fErr').textContent='Nhóm này chưa có thủ tục. Vào Cài đặt để thêm.';return}const btn=f.querySelector('[type=submit]');btn.disabled=true;
+  f.onsubmit=async e=>{e.preventDefault();const v=Object.fromEntries(new FormData(f));v.received=c?c.received:f.received.value;v.due=c?c.due:f.due.value; // ô bị khóa không nằm trong FormDataif(!c&&!v.type){$('fErr').textContent='Nhóm này chưa có thủ tục. Vào Cài đặt để thêm.';return}const btn=f.querySelector('[type=submit]');btn.disabled=true;
     try{if(c){v.id=c.id;await call('update',v);detail(c.id);toast('Đã lưu')}else{const r=await call('create',v);detail(r.case.id);toast('Đã tiếp nhận, chuyển sang bộ phận xử lý')}}
     catch(err){$('fErr').textContent=err.message;btn.disabled=false}};
 }
