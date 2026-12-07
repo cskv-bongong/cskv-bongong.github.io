@@ -379,7 +379,7 @@ async function timKiem(them){
     $('#tomLoc').innerHTML =
       `Trong phạm vi lọc: tổng <b>${so(s.tong)}</b> · đã tích hợp <b>${so(s.da)}</b> (chưa kiểm tra ${so(s.chuaKT)}) · còn lại <span class="r">${so(s.con)}</span>${s.vande ? ' · có vấn đề ' + so(s.vande) : ''}` +
       ` (Gia Rai ${so(s.giaraiCon)} · Kinh ${so(s.kinhCon)} · Khác ${so(s.khacCon)})` +
-      (s.soHoDoDang !== undefined ? `<br>🏠 <b>${so(s.soHoDoDang)}</b> hộ dở dang trong phạm vi lọc, danh sách xếp theo từng hộ.` : '') +
+      (s.soHoDoDang !== undefined ? `<br>🏠 <b>${so(s.soHoDoDang)}</b> hộ dở dang. Mỗi hộ hiện 1 người đại diện (ưu tiên người chưa tích hợp), bấm "xem cùng hộ" để xem cả hộ.` : '') +
       `<br>Đang hiển thị <b>${so(st.items.length)}</b> / ${so(j.total)} người.`;
     veKetQua();
   }catch(err){
