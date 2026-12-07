@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "dependencies": {
     "@capacitor/android": "6.2.1",
-    "@capacitor/cli": "6.2.1",
+    "@capacitor/cli": "9.1.0",
     "@capacitor/core": "6.2.1"
   }
 }
