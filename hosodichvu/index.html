@@ -494,7 +494,8 @@ async function start(){
   $('loginView').hidden=true;$('appView').hidden=false;
   const u=sess.user;
   $('who').textContent=`${u.name} · Tài khoản ${u.role} (${ROLE_NAME[u.role]})`;
-  $('modeLine').textContent=apiUrl?'Đang kết nối máy chủ Google Sheets':'Chế độ dùng thử: dữ liệu chỉ lưu trên máy này';
+  $('modeLine').textContent=apiUrl?'':'Chế độ dùng thử: dữ liệu chỉ lưu trên máy này';
+  $('modeLine').hidden=!!apiUrl;
   render();
   try{await call('list');render()}catch(e){toast(e.message)}
   clearInterval(timer);if(apiUrl)timer=setInterval(()=>{if(!dlg.open)call('list').then(render).catch(()=>{})},60000);
