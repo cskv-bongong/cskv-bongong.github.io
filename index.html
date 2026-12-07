@@ -57,6 +57,9 @@
   .phan-doan button{flex:1;border:0;background:#fff;padding:9px 4px;cursor:pointer;font-size:13px;color:var(--phu);border-right:1px solid var(--vien)}
   .phan-doan button:last-child{border-right:0}
   .phan-doan button.chon{background:var(--xanh);color:#fff;font-weight:600}
+  .o-tim{display:flex;gap:6px}
+  .o-tim input{flex:1;min-width:0}
+  .o-tim .nut{white-space:nowrap}
   .chon-ho{display:flex;align-items:center;gap:8px;font-size:14px;background:var(--vang-nhat);border:1px solid #f0d29a;border-radius:8px;padding:9px 12px;cursor:pointer}
   .chon-ho input{width:18px;height:18px;accent-color:var(--xanh)}
   .tom-loc{margin-top:10px;font-size:13px;color:var(--phu);line-height:1.6}
@@ -163,11 +166,14 @@
       <div class="loc">
         <div class="tim">
           <label class="o" for="q">Họ tên công dân</label>
-          <input type="search" id="q" placeholder="VD: Rơ Mah Hlin" autocomplete="off">
+          <div class="o-tim">
+            <input type="search" id="q" placeholder="VD: Rơ Mah Hlin" autocomplete="off" enterkeyhint="search">
+            <button class="nut" id="nutTim" type="button">🔎 Tìm</button>
+          </div>
         </div>
         <div>
           <label class="o" for="namSinh">Năm sinh</label>
-          <input type="search" id="namSinh" inputmode="numeric" maxlength="10" placeholder="VD: 1985" autocomplete="off">
+          <input type="search" id="namSinh" inputmode="numeric" maxlength="10" placeholder="VD: 1985" autocomplete="off" enterkeyhint="search">
         </div>
         <div>
           <label class="o" for="locThon">Thôn/làng</label>
@@ -279,7 +285,7 @@ function hienManHinh(){
   $('#nutDangXuat').classList.toggle('hidden', !daDN);
   $('#tenCanBo').textContent = st.ten + (laDuyet() ? ' · kiểm tra' : '');
   $('#khungHoDoDang').classList.toggle('hidden', !laDuyet());
-  if (daDN){ chonLocTichHop(laDuyet() ? 'chuakt' : 'chua'); taiTongQuan(); timKiem(); }
+  if (daDN){ chonLocTichHop(laDuyet() ? 'chuakt' : 'chua'); st.canTQ = true; timKiem(); }
 }
 
 $('#formDangNhap').addEventListener('submit', async e => {
@@ -304,9 +310,8 @@ function dangXuat(hetPhien){
 $('#nutDangXuat').addEventListener('click', () => dangXuat(false));
 
 /* ---------- Tổng quan ---------- */
-async function taiTongQuan(){
+function veTongQuan(j){
   try{
-    const j = await api('tongQuan');
     const t = j.tong;
     $('#sTong').textContent = so(t.tong);
     $('#sDa').textContent = so(t.da);
@@ -329,7 +334,7 @@ async function taiTongQuan(){
         <td>${esc(r.thon)}</td><td>${so(r.tong)}</td><td>${so(r.da)}</td>
         <td class="r">${so(r.con)}</td><td>${so(r.vande)}</td><td>${so(r.giaraiCon)}</td><td>${so(r.kinhCon)}</td><td>${so(r.khacCon)}</td>
       </tr>`).join('') || '<tr><td colspan="8">Chưa có dữ liệu</td></tr>';
-  }catch(err){ thongBao(err.message, true); }
+  }catch(err){ /* bỏ qua lỗi hiển thị tổng quan */ }
 }
 
 $('#bangThon').addEventListener('click', e => {
@@ -342,8 +347,12 @@ $('#bangThon').addEventListener('click', e => {
 
 /* ---------- Tìm kiếm & lọc ---------- */
 let timTimer, lanTim = 0;
-$('#q').addEventListener('input', () => { clearTimeout(timTimer); timTimer = setTimeout(() => { st.q = $('#q').value.trim(); timKiem(); }, 400); });
-$('#namSinh').addEventListener('input', () => { clearTimeout(timTimer); timTimer = setTimeout(() => { st.namSinh = $('#namSinh').value.trim(); timKiem(); }, 400); });
+// Chỉ tìm khi bấm nút Tìm hoặc Enter (không tự tìm khi đang gõ)
+function batDauTim(){ st.q = $('#q').value.trim(); st.namSinh = $('#namSinh').value.trim(); timKiem(); }
+$('#nutTim').addEventListener('click', batDauTim);
+['#q', '#namSinh'].forEach(sel => $(sel).addEventListener('keydown', e => {
+  if (e.key === 'Enter'){ e.preventDefault(); $(sel).blur(); batDauTim(); }
+}));
 $('#locThon').addEventListener('change', e => { st.thon = e.target.value; timKiem(); });
 $('#locDanToc').addEventListener('change', e => { st.danToc = e.target.value; timKiem(); });
 $('#locHoDoDang').addEventListener('change', e => { st.hoDoDang = e.target.checked; timKiem(); });
@@ -359,7 +368,8 @@ async function timKiem(them){
   else st.page++;
   $('#xemThem').disabled = true;
   try{
-    const j = await api('timKiem', { q: st.q, namSinh: st.namSinh || '', hoDoDang: !!st.hoDoDang && laDuyet(), thon: st.thon, danToc: st.danToc, tichHop: st.tichHop, page: st.page });
+    const j = await api('timKiem', { kemTQ: !!st.canTQ, q: st.q, namSinh: st.namSinh || '', hoDoDang: !!st.hoDoDang && laDuyet(), thon: st.thon, danToc: st.danToc, tichHop: st.tichHop, page: st.page });
+    if (j.tq){ veTongQuan(j.tq); st.canTQ = false; }
     if (id !== lanTim) return;
     st.total = j.total;
     st.items = them ? st.items.concat(j.items) : j.items;
@@ -484,6 +494,10 @@ function veKetQua(){
   $('#xemThem').classList.toggle('hidden', st.items.length >= st.total);
 }
 
+function capNhatTheoRow(row, item){
+  const i = st.items.findIndex(x => x.row === row);
+  if (i >= 0) capNhatThe(i, item);
+}
 function capNhatThe(i, item){
   st.items[i] = item;
   const cu = document.querySelector(`.cd[data-i="${i}"]`);
@@ -557,40 +571,47 @@ $('#ketQua').addEventListener('click', async e => {
     return;
   }
 
-  const goi = async (action, data, msg, capNhatTK) => {
-    el.disabled = true;
-    try{
-      const j = await api(action, { row: it.row, key: khoa(it), ...data });
-      capNhatThe(i, j.item);
-      thongBao(typeof msg === 'function' ? msg(j) : msg);
-      if (capNhatTK) taiTongQuan();
-    }catch(err){ thongBao(err.message, true); el.disabled = false; }
+  // Cập nhật thẻ ngay trên màn hình, máy chủ lưu ngầm; lỗi thì trả lại như cũ
+  const goi = (action, data, msg, patch) => {
+    const cu = st.items[i];
+    capNhatThe(i, Object.assign({}, cu, patch));
+    thongBao(msg);
+    api(action, { row: it.row, key: khoa(it), ...data })
+      .then(j => { capNhatTheoRow(it.row, j.item); if (j.tq) veTongQuan(j.tq); })
+      .catch(err => { capNhatTheoRow(it.row, cu); thongBao('Chưa lưu được: ' + err.message, true); });
   };
 
   if (act === 'bao'){
-    return goi('baoTichHop', {}, `Đã báo tích hợp: ${it.hoTen}`, true);
+    return goi('baoTichHop', {}, `Đã báo tích hợp: ${it.hoTen}`, { trangThai: 'da', nguoiBao: st.ten, nguoiDuyet: '', ngayDuyet: '', lyDo: '' });
   }
   if (act === 'vd' || act === 'bovd'){
     e.preventDefault();
-    el.disabled = true;
-    try{
-      await api('vanDong', { row: it.row, key: khoa(it), daVanDong: act === 'vd' });
-      thongBao(act === 'vd' ? `Đã đánh dấu vận động hộ ${it.hoTen}` : 'Đã bỏ đánh dấu vận động');
-      timKiem();
-    }catch(err){ thongBao(err.message, true); el.disabled = false; }
+    const lam = act === 'vd';
+    const cu = st.items[i];
+    const moi = Object.assign({}, cu, { hoVanDong: lam ? 'vừa xong – ' + st.ten : '' });
+    st.items.splice(i, 1);
+    if (lam) st.items.push(moi); else st.items.splice(i, 0, moi);
+    veKetQua();
+    thongBao(lam ? `Đã đánh dấu vận động hộ ${it.hoTen}` : 'Đã bỏ đánh dấu vận động');
+    api('vanDong', { row: it.row, key: khoa(it), daVanDong: lam })
+      .then(j => { capNhatTheoRow(it.row, j.item); if (j.tq) veTongQuan(j.tq); })
+      .catch(err => { thongBao('Chưa lưu được: ' + err.message, true); timKiem(); });
     return;
   }
-  if (act === 'hople') return goi('kiemTra', { hopLe: true }, `Đã xác nhận hợp lệ: ${it.hoTen}`, true);
+  if (act === 'hople') return goi('kiemTra', { hopLe: true }, `Đã xác nhận hợp lệ: ${it.hoTen}`, { nguoiDuyet: st.ten, ngayDuyet: 'vừa xong' });
   if (act === 'vande'){
     const lyDo = hop('hop-tuchoi').querySelector('textarea').value.trim();
     if (!lyDo) return thongBao('Phải ghi vấn đề phát hiện.', true);
-    return goi('kiemTra', { hopLe: false, lyDo }, `Đã đánh dấu có vấn đề: ${it.hoTen}`, true);
+    return goi('kiemTra', { hopLe: false, lyDo }, `Đã đánh dấu có vấn đề: ${it.hoTen}`, { trangThai: 'vande', lyDo, nguoiDuyet: st.ten, ngayDuyet: 'vừa xong' });
   }
-  if (act === 'luugc') return goi('ghiChu', { ghiChu: hop('hop-gc').querySelector('textarea').value }, 'Đã lưu ghi chú');
+  if (act === 'luugc'){
+    const gc = hop('hop-gc').querySelector('textarea').value;
+    return goi('ghiChu', { ghiChu: gc }, 'Đã lưu ghi chú', { ghiChu: gc.trim() });
+  }
   if (act === 'luutt'){
     const text = hop('hop-gem').querySelector('textarea').value.trim();
     if (!text) return thongBao('Chưa dán nội dung tóm tắt.', true);
-    return goi('luuTomTat', { tomTat: text }, 'Đã lưu tóm tắt');
+    return goi('luuTomTat', { tomTat: text }, 'Đã lưu tóm tắt', { tomTat: (it.tomTat ? it.tomTat + '\n' : '') + text });
   }
 });
 
