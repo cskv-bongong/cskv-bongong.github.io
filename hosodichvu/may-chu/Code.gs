@@ -69,6 +69,53 @@ function atToDate(at) { var m = String(at || '').match(/(\d{2})\/(\d{2})\/(\d{4}
 // Ngày dạng yyyy-mm-dd (chặn dữ liệu lạ, chống chèn mã qua ô ngày)
 function isYmd(s) { return /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && !isNaN(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10))); }
 function addDaysYmd(s, n) { var d = new Date(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10) + (Number(n) || 0))); return d.toISOString().slice(0, 10); }
+// ----- Ngày làm việc: trừ thứ Bảy, Chủ nhật và ngày nghỉ lễ -----
+// Ngày lễ dương lịch cố định (tự áp dụng mọi năm, từ năm ghi bên cạnh)
+var LE_CO_DINH = [['01-01', 'Tết Dương lịch', 0], ['04-30', 'Ngày Chiến thắng', 0], ['05-01', 'Quốc tế Lao động', 0],
+  ['07-27', 'Ngày Thương binh, liệt sĩ', 2027], ['09-02', 'Quốc khánh', 0], ['11-24', 'Ngày Văn hóa Việt Nam', 2026]];
+// Ngày nghỉ theo thông báo hằng năm của Bộ Nội vụ (Tết Âm lịch, Giỗ Tổ, nghỉ bù) và ngày làm bù (thứ Bảy đi làm).
+// Đây là dữ liệu ban đầu; tài khoản B sửa trong Cài đặt → Ngày nghỉ lễ.
+var LICH_MAC_DINH = [
+  {date: '2026-02-16', kind: 'nghi', name: 'Tết Bính Ngọ'}, {date: '2026-02-17', kind: 'nghi', name: 'Tết Bính Ngọ'},
+  {date: '2026-02-18', kind: 'nghi', name: 'Tết Bính Ngọ'}, {date: '2026-02-19', kind: 'nghi', name: 'Tết Bính Ngọ'},
+  {date: '2026-02-20', kind: 'nghi', name: 'Tết Bính Ngọ'},
+  {date: '2026-08-22', kind: 'lambu', name: 'Làm bù cho ngày 31/8'},
+  {date: '2026-08-31', kind: 'nghi', name: 'Nghỉ Quốc khánh (đổi ngày)'}, {date: '2026-09-01', kind: 'nghi', name: 'Nghỉ Quốc khánh'},
+  {date: '2027-02-04', kind: 'nghi', name: 'Tết Đinh Mùi'}, {date: '2027-02-05', kind: 'nghi', name: 'Tết Đinh Mùi'},
+  {date: '2027-02-08', kind: 'nghi', name: 'Tết Đinh Mùi'}, {date: '2027-02-09', kind: 'nghi', name: 'Tết Đinh Mùi'},
+  {date: '2027-02-10', kind: 'nghi', name: 'Tết Đinh Mùi'},
+  {date: '2027-04-16', kind: 'nghi', name: 'Giỗ Tổ Hùng Vương'},
+  {date: '2027-05-03', kind: 'nghi', name: 'Nghỉ bù ngày 1/5'},
+  {date: '2027-09-03', kind: 'nghi', name: 'Nghỉ Quốc khánh'}
+];
+function isWorkday(s, cal) {
+  var list = cal || [], i;
+  for (i = 0; i < list.length; i++) if (list[i].date === s) return list[i].kind === 'lambu';
+  for (i = 0; i < LE_CO_DINH.length; i++) if (s.slice(5) === LE_CO_DINH[i][0] && +s.slice(0, 4) >= LE_CO_DINH[i][2]) return false;
+  var wd = new Date(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10))).getUTCDay();
+  return wd !== 0 && wd !== 6;
+}
+// Cộng n ngày làm việc, tính từ ngày hôm sau ngày tiếp nhận
+function addWorkdays(s, n, cal) {
+  var left = Math.max(0, parseInt(n, 10) || 0), d = s, guard = 0;
+  while (left > 0 && guard++ < 3660) { d = addDaysYmd(d, 1); if (isWorkday(d, cal)) left--; }
+  return d;
+}
+// Bỏ dấu tiếng Việt để tìm kiếm không cần gõ dấu
+function foldVN(s) { return String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase(); }
+// Số điện thoại di động Việt Nam (bỏ dấu cách, chấm, gạch trước khi kiểm tra)
+var SDT_MAU = /^(0|\+84)(3[2-9]|5[25689]|7[06-9]|8[1-9]|9[0-46-9])[0-9]{7}$/;
+function cleanPhone(v) { return str(v).replace(/[\s.\-()]/g, ''); }
+function checkPhone(v) { var p = cleanPhone(v); if (!p) throw new Error('Bắt buộc nhập số điện thoại'); if (!SDT_MAU.test(p)) throw new Error('Số điện thoại không hợp lệ (ví dụ 0905123456 hoặc +84905123456)'); return p; }
+// Mã hồ sơ tự cấp theo ngày tiếp nhận: HS-yyyymmdd-số thứ tự trong ngày (vd HS-20261207-001)
+function nextCode(cases, received) {
+  var pre = 'HS-' + received.replace(/-/g, '') + '-', max = 0;
+  for (var i = 0; i < cases.length; i++) {
+    var c = str(cases[i].code);
+    if (c.indexOf(pre) === 0) { var n = parseInt(c.slice(pre.length), 10); if (n > max) max = n; }
+  }
+  return pre + ('00' + (max + 1)).slice(-Math.max(3, String(max + 1).length));
+}
 // Quá hạn: chưa trả, chưa xóa, hạn trả trước hôm nay
 function isLate(c, today) { return !c.deleted && !!c.due && c.status !== 'DA_TRA' && String(c.due) < String(today); }
 function hasLateNote(c) { return (c.log || []).some(function (x) { return x.late; }); }
@@ -87,34 +134,36 @@ function canDo(role, act, c) {
   var f = FLOW[act];
   return !!f && !c.deleted && role !== 'C' && f.from.indexOf(c.status) >= 0 && (role === 'B' || f.roles.indexOf(role) >= 0);
 }
-// Hạn trả tự tính = ngày tiếp nhận + số ngày của thủ tục; sau khi tạo không ai sửa được
-function coreCreate(cases, me, d, at, today, types) {
+// Hạn trả tự tính = ngày tiếp nhận + số NGÀY LÀM VIỆC của thủ tục; sau khi tạo không ai sửa được. Mã hồ sơ tự cấp.
+function coreCreate(cases, me, d, at, today, types, cal) {
   noC(me);
-  var code = lim(d.code, 'code', 'Mã hồ sơ'), name = lim(d.name, 'name', 'Họ tên'), type = str(d.type);
-  if (!code || !name || !type) throw new Error('Cần nhập mã hồ sơ, họ tên và thủ tục');
+  var name = lim(d.name, 'name', 'Họ tên'), type = str(d.type);
+  if (!name || !type) throw new Error('Cần nhập họ tên và thủ tục');
+  var phone = checkPhone(d.phone);
   var ty = null;
   for (var k = 0; k < (types || []).length; k++) if (types[k].name === type) ty = types[k];
   if (!ty) throw new Error('Thủ tục "' + type + '" không có trong danh sách');
   var received = str(d.received) || today;
   if (!isYmd(received)) throw new Error('Ngày tiếp nhận không hợp lệ');
-  for (var i = 0; i < cases.length; i++) if (str(cases[i].code).toLowerCase() === code.toLowerCase()) throw new Error('Mã hồ sơ ' + code + ' đã tồn tại');
-  var c = {id: newId(), code: code, name: name, phone: lim(d.phone, 'phone', 'Số điện thoại'), type: type, group: ty.group || 'Khác', doneDate: '', fee: Number(ty.fee) || 0, cost: Number(ty.cost) || 0,
-    received: received, due: addDaysYmd(received, ty.days), status: 'CHO_NHAN', result: '',
+  var code = nextCode(cases, received);
+  var c = {id: newId(), code: code, name: name, phone: phone, type: type, group: ty.group || 'Khác', doneDate: '', fee: Number(ty.fee) || 0, cost: Number(ty.cost) || 0,
+    received: received, due: addWorkdays(received, ty.days, cal), status: 'CHO_NHAN', result: '',
     createdBy: me.name, assignee: '', note: lim(d.note, 'note', 'Ghi chú'), updatedAt: at,
     log: [{at: at, by: me.name, text: 'Tiếp nhận hồ sơ, chuyển sang bộ phận xử lý'}]};
   cases.unshift(c);
   return c;
 }
-// Chỉ sửa được mã, họ tên, SĐT, ghi chú; nhật ký ghi rõ cũ → mới
+// Chỉ sửa được họ tên, SĐT, ghi chú (mã hồ sơ do hệ thống cấp); nhật ký ghi rõ cũ → mới
 function coreUpdate(cases, me, d, at) {
   noC(me);
   var c = findCase(cases, d.id);
   if (c.deleted) throw new Error('Hồ sơ đã bị xóa');
   if (c.status === 'DA_TRA' && me.role !== 'B') throw new Error('Hồ sơ đã trả kết quả, không sửa được');
-  var v = {code: lim(d.code, 'code', 'Mã hồ sơ'), name: lim(d.name, 'name', 'Họ tên'), phone: lim(d.phone, 'phone', 'Số điện thoại'), note: lim(d.note, 'note', 'Ghi chú')};
-  if (!v.code || !v.name) throw new Error('Cần nhập mã hồ sơ và họ tên');
-  for (var i = 0; i < cases.length; i++) if (cases[i] !== c && str(cases[i].code).toLowerCase() === v.code.toLowerCase()) throw new Error('Mã hồ sơ ' + v.code + ' đã tồn tại');
-  var label = {code: 'Mã hồ sơ', name: 'Họ tên', phone: 'SĐT', note: 'Ghi chú'}, ch = [];
+  var v = {name: lim(d.name, 'name', 'Họ tên'), phone: cleanPhone(d.phone), note: lim(d.note, 'note', 'Ghi chú')};
+  if (!v.name) throw new Error('Cần nhập họ tên');
+  if (v.phone !== cleanPhone(c.phone)) v.phone = checkPhone(v.phone); // hồ sơ cũ chưa có SĐT vẫn sửa được phần khác
+  else v.phone = str(c.phone);
+  var label = {name: 'Họ tên', phone: 'SĐT', note: 'Ghi chú'}, ch = [];
   for (var k in label) if (str(c[k]) !== v[k]) { ch.push(label[k] + ': ' + (str(c[k]) || '(trống)') + ' → ' + (v[k] || '(trống)')); c[k] = v[k]; }
   if (!ch.length) throw new Error('Chưa có thay đổi nào');
   c.updatedAt = at;
@@ -197,6 +246,7 @@ var H_CASE = ['id','code','name','phone','type','received','due','status','resul
 var H_USER = ['username','name','role','salt','hash','active'];
 var H_TYPE = ['name','days','group','fee','cost'];
 var H_LOG = ['time','username','result','note','role'];
+var H_CAL = ['date','kind','name'];
 
 function book_() { return SHEET_ID ? SpreadsheetApp.openById(SHEET_ID) : SpreadsheetApp.getActiveSpreadsheet(); }
 function sheet_(name, headers) {
@@ -229,7 +279,37 @@ function rows_(name, headers) {
 // ===== BỘ NHỚ TẠM (tăng tốc): tài khoản và thủ tục =====
 function cacheGet_(k) { try { var v = CacheService.getScriptCache().get(k); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
 function cachePut_(k, v) { try { CacheService.getScriptCache().put(k, JSON.stringify(v), 21600); } catch (e) {} }
-function cacheClear_() { try { CacheService.getScriptCache().removeAll(['users', 'types']); } catch (e) {} }
+function cacheClear_() { try { CacheService.getScriptCache().removeAll(['users', 'types', 'cal']); } catch (e) {} }
+// Lịch ngày nghỉ lễ / làm bù (trang NgayLe). Lần đầu chưa có trang thì nạp lịch mặc định.
+function loadCal_() {
+  var c = cacheGet_('cal'); if (c) return c;
+  var fresh = !book_().getSheetByName('NgayLe');
+  if (fresh) writeCal_(LICH_MAC_DINH);
+  c = rows_('NgayLe', H_CAL).filter(function (x) { return isYmd(x.date); })
+    .map(function (x) { return {date: x.date, kind: x.kind === 'lambu' ? 'lambu' : 'nghi', name: x.name || ''}; });
+  c.sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+  cachePut_('cal', c); return c;
+}
+function cleanCal_(list) {
+  var seen = {}, out = [];
+  (list || []).forEach(function (x) {
+    var dt = str(x && x.date);
+    if (!isYmd(dt)) throw new Error('Ngày "' + dt + '" không hợp lệ');
+    if (seen[dt]) throw new Error('Ngày ' + dt.split('-').reverse().join('/') + ' bị nhập hai lần');
+    seen[dt] = 1;
+    out.push({date: dt, kind: x.kind === 'lambu' ? 'lambu' : 'nghi', name: str(x.name).slice(0, 100)});
+  });
+  if (out.length > 1000) throw new Error('Danh sách ngày nghỉ quá dài');
+  return out.sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+}
+function writeCal_(list) {
+  var ts = sheet_('NgayLe', H_CAL);
+  var vals = cleanCal_(list).map(function (x) { return [x.date, x.kind, x.name]; });
+  if (vals.length) ts.getRange(2, 1, vals.length, H_CAL.length).setNumberFormat('@').setValues(vals);
+  var extra = ts.getLastRow() - 1 - vals.length;
+  if (extra > 0) ts.deleteRows(vals.length + 2, extra);
+  try { CacheService.getScriptCache().remove('cal'); } catch (e) {}
+}
 function users_() { var u = cacheGet_('users'); if (!u) { u = rows_('TaiKhoan', H_USER); cachePut_('users', u); } return u; }
 function writeRow_(name, headers, obj, row) {
   if (name === 'TaiKhoan' || name === 'ThuTuc') cacheClear_();
@@ -333,6 +413,7 @@ function clean_(c) { var o = {}; H_CASE.forEach(function (h) { o[h] = c[h]; }); 
 /** Chạy 1 lần để tạo các trang tính và tài khoản quản trị */
 function caiDat() {
   sheet_('HoSo', H_CASE);
+  loadCal_();
   var types = rows_('ThuTuc', H_TYPE);
   // Chưa có thủ tục, hoặc danh sách cũ chưa chia nhóm → nạp danh sách mẫu theo nhóm
   if (!types.length || !types.some(function (t) { return t.group; })) writeTypes_(DEFAULT_TYPES);
@@ -521,16 +602,16 @@ function handle_(d) {
   switch (d.action) {
     case 'list': cases = archiveIfDue_(cases); break;
     case 'archive':
-      var qq = str(d.q).toLowerCase();
+      var qq = foldVN(str(d.q));
       if (qq.length < 2) throw new Error('Nhập ít nhất 2 ký tự để tìm trong lưu trữ');
-      var arc = rows_('LuuTru', H_CASE).filter(function (c) { return [c.code, c.name, c.phone].join(' ').toLowerCase().indexOf(qq) >= 0; }).slice(-50);
+      var arc = rows_('LuuTru', H_CASE).filter(function (c) { return foldVN([c.code, c.name, c.phone].join(' ')).indexOf(qq) >= 0; }).slice(-50);
       arc.forEach(function (c) { try { c.log = JSON.parse(c.log || '[]'); } catch (e) { c.log = []; } });
       res.archive = viewCases(arc.map(clean_), me.role);
       break;
     case 'create':
       var td0 = today_(), rc = str(d.received) || td0;
       if (isYmd(rc) && (rc > td0 || rc < addDaysYmd(td0, -LUI_NGAY_TOI_DA))) throw new Error('Ngày tiếp nhận chỉ được từ ' + addDaysYmd(td0, -LUI_NGAY_TOI_DA).split('-').reverse().join('/') + ' đến hôm nay');
-      changed = coreCreate(cases, me, d, nowStr_(), td0, loadTypes_());
+      changed = coreCreate(cases, me, d, nowStr_(), td0, loadTypes_(), loadCal_());
       changed.rev = Date.now();
       writeRow_('HoSo', H_CASE, changed);
       res.case = clean_(changed);
@@ -553,6 +634,16 @@ function handle_(d) {
       var tdiff = typesDiff_(loadTypes_(), d.types);
       writeTypes_(d.types);
       if (tdiff) logLogin_(me.username, 'Sửa thủ tục / giá', tdiff, me.role);
+      break;
+    case 'saveCal':
+      onlyB();
+      var oldCal = loadCal_(), newCal = cleanCal_(d.cal);
+      writeCal_(newCal);
+      var key = function (x) { return x.date + '|' + x.kind + '|' + x.name; }, om = {}, nm = {}, cd = [];
+      oldCal.forEach(function (x) { om[key(x)] = x; }); newCal.forEach(function (x) { nm[key(x)] = x; });
+      newCal.forEach(function (x) { if (!om[key(x)]) cd.push('Thêm ' + x.date.split('-').reverse().join('/') + (x.kind === 'lambu' ? ' (làm bù)' : '') + (x.name ? ' ' + x.name : '')); });
+      oldCal.forEach(function (x) { if (!nm[key(x)]) cd.push('Bỏ ' + x.date.split('-').reverse().join('/') + (x.kind === 'lambu' ? ' (làm bù)' : '')); });
+      if (cd.length) logLogin_(me.username, 'Sửa ngày nghỉ lễ', cd.join('; ').slice(0, 2000), me.role);
       break;
     case 'saveUser':
       onlyB();
@@ -624,6 +715,7 @@ function handle_(d) {
   res.cases = since ? vis.filter(function (c) { return Number(c.rev || 0) > since; }) : vis;
   res.delta = !!since; res.now = t0 - 120000; // lùi 2 phút: không bỏ sót thay đổi đang ghi dở lúc tải
   res.types = loadTypes_().map(view);
+  res.cal = loadCal_();
   if (res.case) res.case = view(res.case);
   if (me.role === 'B') res.users = users_().filter(function (x) { return x.role !== 'C'; }).map(pubUser_);
   return res;
