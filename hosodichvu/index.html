@@ -140,7 +140,8 @@ body:has(#appView:not([hidden])){padding-bottom:calc(78px + env(safe-area-inset-
 .tl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;font-size:11px;color:var(--mut)}
 .r2{display:flex;justify-content:space-between;gap:8px;font-size:13.5px;flex-wrap:wrap;margin-top:8px}
 .due{white-space:nowrap;color:var(--mut)}.due.late{color:var(--warn);font-weight:600}
-.pill{white-space:nowrap;font-size:12px;font-weight:600;padding:4px 10px;border-radius:20px}
+.pill{font-size:12px;font-weight:600;padding:4px 10px;border-radius:20px;text-align:center}
+.r1 .pill{white-space:normal} /* nhãn dài như "Quá hạn · Đã tiếp nhận" xuống dòng thay vì tràn khung */
 .p-new{background:light-dark(#e3edfc,#1c2f4f);color:light-dark(#1450a3,#a9c8f2)}
 .p-run{background:light-dark(#dff5ec,#173a2c);color:light-dark(#11734a,#8fe0bb)}
 .p-hold{background:light-dark(#fff1d9,#3d2e14);color:var(--amb)}
@@ -385,8 +386,14 @@ var DEFAULT_TYPES = [
   {group: 'Tư pháp', name: 'Cấp bản sao trích lục hộ tịch', days: 1, fee: 0, cost: 0}
 ];
 function atToDate(at) { var m = String(at || '').match(/(\d{2})\/(\d{2})\/(\d{4})/); return m ? m[3] + '-' + m[2] + '-' + m[1] : ''; }
-// Ngày dạng yyyy-mm-dd (chặn dữ liệu lạ, chống chèn mã qua ô ngày)
-function isYmd(s) { return /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && !isNaN(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10))); }
+// Ngày dạng yyyy-mm-dd (chặn dữ liệu lạ, chống chèn mã qua ô ngày).
+// Ngày phải có thật: 31/02 hay tháng 13 bị loại (dựng lại ngày rồi so với chuỗi ban đầu)
+function isYmd(s) {
+  s = String(s || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  var d = new Date(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)));
+  return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
 function addDaysYmd(s, n) { var d = new Date(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10) + (Number(n) || 0))); return d.toISOString().slice(0, 10); }
 // ----- Ngày làm việc: trừ thứ Bảy, Chủ nhật và ngày nghỉ lễ -----
 // Ngày lễ dương lịch cố định (tự áp dụng mọi năm, từ năm ghi bên cạnh)
@@ -425,6 +432,8 @@ function foldVN(s) { return String(s == null ? '' : s).normalize('NFD').replace(
 // Số điện thoại di động Việt Nam (bỏ dấu cách, chấm, gạch trước khi kiểm tra)
 var SDT_MAU = /^(0|\+84)(3[2-9]|5[25689]|7[06-9]|8[1-9]|9[0-46-9])[0-9]{7}$/;
 function cleanPhone(v) { return str(v).replace(/[\s.\-()]/g, ''); }
+// Cách viết còn lại của cùng một số (0905… ↔ +84905…) để tìm kiếm ra cả hai
+function phoneAlt(v) { var p = cleanPhone(v); return p.indexOf('+84') === 0 ? '0' + p.slice(3) : (p.charAt(0) === '0' ? '+84' + p.slice(1) : p); }
 function checkPhone(v) { var p = cleanPhone(v); if (!p) throw new Error('Bắt buộc nhập số điện thoại'); if (!SDT_MAU.test(p)) throw new Error('Số điện thoại không hợp lệ (ví dụ 0905123456 hoặc +84905123456)'); return p; }
 // Mã hồ sơ tự cấp theo ngày tiếp nhận: HS-yyyymmdd-số thứ tự trong ngày (vd HS-20261207-001)
 function nextCode(cases, received) {
@@ -438,6 +447,12 @@ function nextCode(cases, received) {
 // Quá hạn: chưa trả, chưa xóa, hạn trả trước hôm nay
 function isLate(c, today) { return !c.deleted && !!c.due && c.status !== 'DA_TRA' && String(c.due) < String(today); }
 function hasLateNote(c) { return (c.log || []).some(function (x) { return x.late; }); }
+// Ai đang giữ hồ sơ: bộ phận của trạng thái hiện tại (B toàn quyền nên luôn giữ được)
+function isHolder(role, c) {
+  if (role === 'C' || c.deleted) return false;
+  var st = STATUS[c.status];
+  return !!st && (role === 'B' || st.owner === role);
+}
 // Giới hạn độ dài (mỗi ô Google Sheet tối đa 50.000 ký tự)
 var MAX_LEN = {code: 50, name: 100, phone: 20, note: 1000};
 function lim(v, k, label) { var s = str(v); if (s.length > MAX_LEN[k]) throw new Error(label + ' tối đa ' + MAX_LEN[k] + ' ký tự'); return s; }
@@ -489,7 +504,7 @@ function coreUpdate(cases, me, d, at) {
   c.log.push({at: at, by: me.name, text: 'Sửa thông tin hồ sơ: ' + ch.join('; ')});
   return c;
 }
-// Hồ sơ quá hạn: người đang giữ phải ghi lý do khi thao tác; đã có ghi chú trễ hạn ở bước trước thì không bắt buộc nữa
+// Hồ sơ quá hạn: người đang giữ phải ghi lý do khi thao tác; đã có ghi chú trễ hạn của bộ phận đang giữ ở bước trước thì không bắt buộc nữa
 function needLateNote(c, at) { return isLate(c, atToDate(at)) && !hasLateNote(c); }
 function coreAct(cases, me, d, at) {
   noC(me);
@@ -499,7 +514,8 @@ function coreAct(cases, me, d, at) {
   if (d.act === 'ghichu') {
     if (!note) throw new Error('Chưa nhập nội dung ghi chú');
     var e = {at: at, by: me.name, text: 'Ghi chú: ' + note};
-    if (late) e.late = 1;
+    // Chỉ ghi chú của bộ phận ĐANG GIỮ hồ sơ mới tính là lý do trễ hạn
+    if (late && isHolder(me.role, c)) e.late = 1;
     c.log.push(e);
     c.updatedAt = at;
     return c;
@@ -769,7 +785,7 @@ function render(){
   $('fby').innerHTML=opt(names('createdBy'),fd.by,'Tất cả');$('fas').innerHTML=opt(names('assignee'),fd.as,'Tất cả');
   const fOn=!!(fd.a||fd.b||fd.by||fd.as);
   $('ftog').classList.toggle('on',fOn);$('ftog').textContent=fOn?'Đang lọc theo ngày / người':'Lọc theo ngày và người tiếp nhận / xử lý';
-  const qq=foldVN(q.trim());
+  const qq=foldVN(q.trim()),qp=foldVN(cleanPhone(q)); // gõ SĐT có dấu cách, dấu chấm vẫn tìm được
   const rows=cases.filter(c=>{
     if((filter==='deleted')!==!!c.deleted)return false;
     if(filter==='todo'&&!mine(c))return false;
@@ -779,8 +795,12 @@ function render(){
     if(ft&&c.type!==ft)return false;
     if(fd.by&&c.createdBy!==fd.by)return false;
     if(fd.as&&c.assignee!==fd.as)return false;
-    if(fd.a||fd.b){const x=dateOf(c,fd.k);if(!x||(fd.a&&x<fd.a)||(fd.b&&x>fd.b))return false}
-    return !qq||foldVN([c.code,c.name,c.phone,c.createdBy,c.assignee,vnRaw(c.received)].join(' ')).includes(qq);
+    if(fd.a||fd.b){let a=fd.a,b=fd.b;if(a&&b&&a>b){const t=a;a=b;b=t} // nhập ngược hai ngày thì tự đảo lại
+      const x=dateOf(c,fd.k);if(!x||(a&&x<a)||(b&&x>b))return false}
+    if(!qq)return true;
+    // SĐT tìm được cả hai cách viết: 0905… và +84905…
+    const hay=foldVN([c.code,c.name,c.phone,phoneAlt(c.phone),c.createdBy,c.assignee,vnRaw(c.received)].join(' '));
+    return hay.includes(qq)||(qp.length>=2&&hay.includes(qp));
   }).sort((a,b)=>(late(b)-late(a))||(a.status==='DA_TRA')-(b.status==='DA_TRA')||String(a.due||'9').localeCompare(String(b.due||'9')));
   $('list').innerHTML=(rows.length?rows.map(card).join(''):`<div class="empty">${filter==='todo'?'Không có hồ sơ nào đang chờ bạn. Tốt lắm!':'Không có hồ sơ nào khớp.'}</div>`)
     +(apiUrl&&q.trim().length>=2?`<button class="b2" id="arcBtn">Tìm "${esc(q.trim())}" trong hồ sơ lưu trữ (đã trả quá 1 năm)</button>`:'');
@@ -857,7 +877,7 @@ function detail(id){
     <div class="row"><button class="b1" data-a="restore">Khôi phục hồ sơ</button></div></div>`:''):`<div class="acts">
     <h3>${acts.length?'Thao tác của bạn':done?'Hồ sơ đã hoàn tất':'Đang chờ bộ phận '+(st.owner==='A'?'tiếp nhận (A)':'xử lý (B)')}</h3>
     ${lateMust&&acts.length?`<p class="err" style="margin:0">Hồ sơ đã quá hạn: bắt buộc ghi lý do trễ hạn trước khi chuyển bước.</p>`:''}
-    <textarea id="note" placeholder="${lateMust?'Lý do trễ hạn (bắt buộc)':'Nội dung / lý do (bắt buộc khi yêu cầu bổ sung, từ chối hoặc xóa hồ sơ)'}" aria-label="Nội dung"></textarea>
+    <textarea id="note" placeholder="${lateMust&&acts.length?'Lý do trễ hạn (bắt buộc)':'Nội dung / lý do (bắt buộc khi yêu cầu bổ sung, từ chối hoặc xóa hồ sơ)'}" aria-label="Nội dung"></textarea>
     <div class="row">${acts.map(k=>`<button class="${FLOW[k].danger?'b3':FLOW[k].main?'b1':'b2'}" data-a="act" data-k="${k}">${FLOW[k].label}</button>`).join('')}<button class="b2" data-a="act" data-k="ghichu">Thêm ghi chú</button></div>
    </div>
    <div class="row">${!done||role==='B'?'<button class="b2" data-a="edit">Sửa thông tin</button>':''}${role==='B'?'<button class="b3" data-a="del">Xóa hồ sơ</button>':''}</div>`}
@@ -871,11 +891,12 @@ function form(id){
   const t0=types[0]||{name:'',days:5};
   open(head(c?'Sửa hồ sơ':'Tiếp nhận hồ sơ',c?'Cập nhật thông tin':'Sau khi lưu, hồ sơ chuyển sang bộ phận xử lý (B)','Hủy',c?'back':'close')+`
   <form class="db" id="f">
-   <div class="row"><label>Mã hồ sơ<input name="code" id="fCode" value="${esc(c?c.code:nextCode(cases,today()))}" disabled title="Hệ thống tự cấp"></label>
-   <label>Nhóm thủ tục *<select name="group" ${c?'disabled':''}>${groupsOf().map(g=>`<option ${c&&gOf(c)===g?'selected':''}>${esc(g)}</option>`).join('')}</select></label></div>
+   <label>Mã hồ sơ<input name="code" id="fCode" value="${esc(c?c.code:nextCode(cases,today()))}" disabled title="Hệ thống tự cấp"></label>
+   <label>Nhóm thủ tục *<select name="group" ${c?'disabled':''}>${groupsOf().map(g=>`<option ${c&&gOf(c)===g?'selected':''}>${esc(g)}</option>`).join('')}</select></label>
    <label>Thủ tục *<select name="type" ${c?'disabled':''}></select></label>
    <label>Họ tên người nộp *<input name="name" required value="${esc(c&&c.name)}" autocomplete="off"></label>
-   <label>Số điện thoại *<input name="phone" type="tel" inputmode="tel" required autocomplete="off" placeholder="Ví dụ 0905123456" value="${esc(c&&c.phone)}"></label>
+   ${/* hồ sơ cũ chưa có SĐT: không bắt buộc, để sửa được họ tên và ghi chú */''}
+   <label>Số điện thoại ${c&&!cleanPhone(c.phone)?'':'*'}<input name="phone" type="tel" inputmode="tel" ${c&&!cleanPhone(c.phone)?'':'required'} autocomplete="off" placeholder="Ví dụ 0905123456" value="${esc(c&&c.phone)}">${c&&!cleanPhone(c.phone)?'<span class="hint">Hồ sơ cũ chưa có số điện thoại. Nhập được thì tốt, để trống vẫn lưu được.</span>':''}</label>
    <div class="row"><label>Ngày tiếp nhận *<input name="received" type="date" required value="${esc(c?c.received:today())}" ${c?'disabled':`min="${addDays(today(),-3)}" max="${today()}"`}></label><label>Hạn trả kết quả<input name="due" type="date" value="${esc(c?c.due:addWorkdays(today(),t0.days,cal))}" disabled></label></div>
    <div class="feeBox" id="feeBox"></div>
    <p class="hint" style="margin:0">${c?'Không đổi được mã hồ sơ, thủ tục, ngày tiếp nhận và hạn trả sau khi tạo.':'Mã hồ sơ tự cấp theo ngày tiếp nhận (số chính thức có khi lưu). Hạn trả tính theo <b>ngày làm việc</b> (trừ thứ Bảy, Chủ nhật, ngày lễ) và không sửa được sau khi lưu. Ngày tiếp nhận lùi tối đa 3 ngày.'}</p>
@@ -909,7 +930,7 @@ function settings(){
    <div id="grpBox" class="ulist">${groupsOf().map(g=>grpCard(g,types.filter(t=>(t.group||'Khác')===g))).join('')}</div>
    <div class="row"><button class="b2" data-a="addGroup">+ Thêm nhóm</button><button class="b1" data-a="saveTypes">Lưu thủ tục</button></div>
    <h3 style="font-size:17px;margin-top:6px">Ngày nghỉ lễ (tính hạn trả theo ngày làm việc)</h3>
-   <p class="hint" style="margin:0">Hạn trả không tính thứ Bảy, Chủ nhật và các ngày dưới đây. Các ngày lễ cố định <b>${LE_CO_DINH.map(x=>x[0].split('-').reverse().join('/')).join(', ')}</b> đã tự tính mọi năm. Mỗi năm, khi Bộ Nội vụ thông báo lịch nghỉ Tết Âm lịch, Giỗ Tổ, nghỉ bù (thường vào tháng 10), hãy thêm vào đây. Mỗi dòng: <b>ngày/tháng/năm | tên</b>. Chỉ áp dụng cho hồ sơ tiếp nhận sau khi lưu.</p>
+   <p class="hint" style="margin:0">Hạn trả không tính thứ Bảy, Chủ nhật và các ngày dưới đây. Các ngày lễ cố định <b>${LE_CO_DINH.map(x=>x[0].split('-').reverse().join('/')).join(', ')}</b> đã tự tính mọi năm. Mỗi năm, khi Bộ Nội vụ thông báo lịch nghỉ Tết Âm lịch, Giỗ Tổ, nghỉ bù (thường vào tháng 10), hãy thêm vào đây. Ngày lễ cố định rơi vào thứ Bảy hoặc Chủ nhật thì ngày nghỉ bù cũng phải thêm tay. Mỗi dòng: <b>ngày/tháng/năm | tên</b>. Chỉ áp dụng cho hồ sơ tiếp nhận sau khi lưu.</p>
    <div class="type"><label>Ngày nghỉ (nghỉ lễ, nghỉ bù)<textarea id="calOff" style="min-height:150px">${esc(calText('nghi'))}</textarea></label>
    <label>Ngày làm bù (thứ Bảy, Chủ nhật vẫn đi làm)<textarea id="calWork">${esc(calText('lambu'))}</textarea></label>
    <button class="b1" data-a="saveCal">Lưu ngày nghỉ lễ</button></div>`:''}
@@ -1070,8 +1091,8 @@ dlg.addEventListener('click',async e=>{
       const r=await call('updateProfile',{username:$('pU').value.trim(),name:$('pN').value.trim(),password:$('pNew').value,old:o});
       sess.user=r.user;ls.set('qlhs2-sess',sess);$('who').textContent=`${r.user.name} · Tài khoản ${r.user.role} (${ROLE_NAME[r.user.role]})`;toast('Đã lưu thay đổi tài khoản');settings();return}
     if(a==='csv'){const h=['Mã','Họ tên','SĐT','Nhóm','Thủ tục','Ngày nhận','Hạn trả','Trạng thái','Kết quả','Người tiếp nhận','Người xử lý','Ghi chú'];
-      const r=live().map(c=>[c.code,c.name,c.phone,gOf(c),c.type,vnRaw(c.received),vnRaw(c.due),(STATUS[c.status]||{label:c.status}).label+(late(c)?' (quá hạn)':''),c.result,c.createdBy,c.assignee,c.note]); // không gồm hồ sơ đã xóa
-      const cell=v=>{v=String(v??'').replace(/[\t\r\n]/g,' ');return /^[=+\-@]/.test(v)?"'"+v:v}; // chặn Excel hiểu thành công thức
+      const r=live().map(c=>[c.code,c.name,c.phone?"'"+c.phone:'',gOf(c),c.type,vnRaw(c.received),vnRaw(c.due),(STATUS[c.status]||{label:c.status}).label+(late(c)?' (quá hạn)':''),c.result,c.createdBy,c.assignee,c.note]); // không gồm hồ sơ đã xóa
+      const cell=v=>{v=String(v??'').replace(/[\t\r\n]/g,' ');return /^[=+\-@]/.test(v)?"'"+v:v}; // chặn Excel hiểu thành công thức; SĐT đã có dấu ' để giữ số 0 đầu
       copy([h,...r].map(x=>x.map(cell).join('\t')).join('\n'),'Đã sao chép '+r.length+' hồ sơ, dán vào Excel');return}
   }catch(err){b.disabled=false;const el=$('sErr')||null;if(el)el.textContent=err.message;toast(err.message)}
 });
