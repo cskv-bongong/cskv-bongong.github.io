@@ -1,0 +1,17 @@
+{
+  "name": "Hồ sơ – Quản lý hồ sơ dịch vụ",
+  "short_name": "Hồ sơ",
+  "description": "Theo dõi tiếp nhận, xử lý và trả kết quả hồ sơ",
+  "lang": "vi",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b4f9c",
+  "theme_color": "#0b4f9c",
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}

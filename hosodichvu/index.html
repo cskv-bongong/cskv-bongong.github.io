@@ -2,50 +2,72 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#00463c">
-<title>Quản lý hồ sơ</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b4f9c">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Hồ sơ</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-/* VOICE: bình tĩnh, rõ ràng như bảng theo dõi ở bộ phận một cửa
-   IDEA: phiếu luân chuyển hồ sơ A → B → A, mỗi hồ sơ là một dải 4 chặng
-   PICTURE: danh sách hồ sơ với dải chặng, ngay dưới tiêu đề và ô "Cần bạn xử lý"
-   COLOUR/TYPE: nền xanh đậm #00463c, xanh nhạt #e6f5c8, san hô #ff6f59 báo quá hạn; Inter Tight + Inter
-   LAYOUT: một cột; thẻ trạng thái là bộ lọc; hộp chi tiết trượt lên từ dưới */
-:root{color-scheme:light dark;--bg:light-dark(#f4f6f4,#0f1715);--card:light-dark(#fff,#18221f);--ink:light-dark(#10201c,#e8efec);--mut:light-dark(#5b6b66,#9aaba5);--line:light-dark(#dfe5e2,#2a3632);--g:#00463c;--lime:#e6f5c8;--acc:light-dark(#00704f,#7fd8a8);--warn:#ff6f59;--amb:light-dark(#b26a00,#f2b45a)}
+/* VOICE: gọn gàng, đáng tin như một ứng dụng hành chính công
+   IDEA: tập hồ sơ đi qua 4 chặng A → B → A, đặt trong khung một app điện thoại thật
+   PICTURE: danh sách hồ sơ với dải 4 chặng, ô "Cần bạn xử lý" nổi trên dải màu xanh
+   COLOUR/TYPE: xanh dương hành chính #0b4f9c, nền trắng xanh, đỏ #d93a2b báo quá hạn; Be Vietnam Pro
+   LAYOUT: thanh tiêu đề trên, thanh tab dưới, nút Tiếp nhận nổi; hộp chi tiết trượt từ dưới lên */
+:root{color-scheme:light dark;--bg:light-dark(#f1f5fb,#0c121b);--card:light-dark(#fff,#151d2a);--ink:light-dark(#0f1b2d,#e6ecf5);--mut:light-dark(#5a6a82,#93a3ba);--line:light-dark(#dde4ee,#253149);--g:#0b4f9c;--g2:#1366c9;--lime:#d7e6fb;--acc:light-dark(#1366c9,#7fb2f5);--warn:light-dark(#d93a2b,#ff7b6e);--amb:light-dark(#b26a00,#f2b45a);--sh:0 1px 2px rgba(15,27,45,.06),0 4px 14px rgba(15,27,45,.06)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
-h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;margin:0;line-height:1.1}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Be Vietnam Pro",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{margin:0;line-height:1.2;font-weight:700}
 button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
-button{cursor:pointer;border:0;border-radius:10px;min-height:44px;padding:0 16px;font-weight:600}
+button{cursor:pointer;border:0;border-radius:12px;min-height:44px;padding:0 16px;font-weight:600}
 button:disabled{opacity:.5;cursor:default}
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
-input,select,textarea{width:100%;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--card)}
+input,select,textarea{width:100%;min-height:46px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--card)}
+svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .wrap{max-width:880px;margin:0 auto;padding:0 16px}
 [hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="ic-folder" viewBox="0 0 24 24"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2h7.5A2.5 2.5 0 0 1 21 9.5v8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/><path d="m8.5 13.5 2.5 2.5 4.5-5"/></symbol>
+  <symbol id="ic-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6h.01M4 12h.01M4 18h.01" stroke-width="3"/></symbol>
+  <symbol id="ic-chart" viewBox="0 0 24 24"><path d="M3 20h18"/><path d="M6 16v-5M11 16V6M16 16v-8M20 16v-3"/></symbol>
+  <symbol id="ic-set" viewBox="0 0 24 24"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></symbol>
+  <symbol id="ic-out" viewBox="0 0 24 24"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="m10 17 5-5-5-5M15 12H3"/></symbol>
+  <symbol id="ic-ref" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></symbol>
+  <symbol id="ic-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="ic-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="ic-inbox" viewBox="0 0 24 24"><path d="M4 13 6.5 5.5h11L20 13v5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18z"/><path d="M4 13h5l1 2h4l1-2h5"/></symbol>
+</svg>
 
 <style>
-.login{min-height:100vh;display:grid;place-items:center;background:var(--g);padding:24px 16px}
-.lbox{background:var(--card);border-radius:18px;padding:24px;width:100%;max-width:400px;display:grid;gap:14px}
-.lbox h1{font-size:30px}.lbox p{margin:0;color:var(--mut);font-size:14px}
-label{display:grid;gap:4px;font-size:14px;font-weight:500}
-.b1{background:var(--g);color:#fff}.b2{background:var(--card);border:1px solid var(--line)}
+.login{min-height:100vh;min-height:100dvh;display:grid;align-content:center;justify-items:center;gap:22px;background:linear-gradient(160deg,#0b4f9c,#1366c9 55%,#2f80e0);padding:calc(32px + env(safe-area-inset-top)) 16px 32px}
+.brand{display:grid;justify-items:center;gap:10px;color:#fff;text-align:center}
+.brand .logo{width:76px;height:76px;border-radius:22px;background:#fff;display:grid;place-items:center;box-shadow:0 10px 30px rgba(0,30,80,.3)}
+.brand .logo svg{width:44px;height:44px;stroke:#0b4f9c;stroke-width:1.8}
+.brand h1{font-size:32px}.brand p{margin:0;color:var(--lime);font-size:15px}
+.lbox{background:var(--card);border-radius:22px;padding:22px;width:100%;max-width:400px;display:grid;gap:14px;box-shadow:0 18px 40px rgba(0,30,80,.25)}
+.lbox p{margin:0;color:var(--mut);font-size:14px}
+label{display:grid;gap:5px;font-size:14px;font-weight:500}
+.b1{background:var(--g);color:#fff}.b1:active{background:#083d7a}
+.b2{background:var(--card);border:1px solid var(--line)}
 .b3{background:transparent;color:var(--warn);border:1px solid var(--warn)}
 .demo{border-top:1px solid var(--line);padding-top:14px;display:grid;gap:8px}
-.demo .row{display:flex;gap:8px;flex-wrap:wrap}.demo .row>*{flex:1 1 150px}
+.demo .row{display:flex;gap:8px;flex-wrap:wrap}.demo .row>*{flex:1 1 100px;padding:8px;line-height:1.3}
 .err{color:var(--warn);font-size:14px;min-height:1.2em}
 .hint{font-size:13px;color:var(--mut)}
 </style>
 <section class="login" id="loginView" hidden>
+  <div class="brand"><div class="logo"><svg class="i"><use href="#ic-folder"/></svg></div><h1>Hồ sơ</h1><p>Theo dõi tiếp nhận và xử lý hồ sơ</p></div>
   <form class="lbox" id="loginForm">
-    <div><h1>Quản lý hồ sơ</h1><p id="modeText">Đăng nhập để tiếp tục</p></div>
-    <label>Tên đăng nhập<input name="username" autocomplete="username" required></label>
+    <p id="modeText">Đăng nhập để tiếp tục</p>
+    <label>Tên đăng nhập<input name="username" autocomplete="username" autocapitalize="none" required></label>
     <label>Mật khẩu<input name="password" type="password" autocomplete="current-password" required></label>
     <div class="err" id="loginErr"></div>
     <button class="b1" type="submit" id="loginBtn">Đăng nhập</button>
@@ -59,88 +81,112 @@ label{display:grid;gap:4px;font-size:14px;font-weight:500}
 
 <div id="appView" hidden>
 <style>
-.top{background:var(--g);color:#fff;padding:18px 0 60px}
-.top .wrap{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
-.top h1{font-size:clamp(26px,6vw,36px)}
-.who{margin:4px 0 0;color:var(--lime);font-size:14px}
-.tb{display:flex;gap:8px;flex-wrap:wrap}
-.btn-new{background:var(--lime);color:var(--g)}
-.ghost{background:rgba(255,255,255,.14);color:#fff}
-.todo{margin-top:-40px;background:var(--card);border-radius:16px;padding:16px;box-shadow:0 2px 10px rgba(0,0,0,.1);display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;width:100%;text-align:left;font-weight:400;border:2px solid transparent}
+body:has(#appView:not([hidden])){padding-bottom:calc(78px + env(safe-area-inset-bottom))}
+.appbar{position:sticky;top:0;z-index:6;background:var(--g);color:#fff;padding:calc(10px + env(safe-area-inset-top)) 0 10px;box-shadow:0 2px 10px rgba(0,30,80,.18)}
+.appbar .wrap{display:flex;align-items:center;gap:12px}
+.appbar .logo{width:38px;height:38px;border-radius:11px;background:#fff;display:grid;place-items:center;flex:none}
+.appbar .logo svg{width:24px;height:24px;stroke:#0b4f9c}
+.appbar .tt{flex:1}
+.appbar h1{font-size:19px}
+.who{margin:1px 0 0;color:var(--lime);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ibtn{width:44px;min-height:44px;padding:0;display:grid;place-items:center;border-radius:50%;background:rgba(255,255,255,.14);color:#fff;flex:none}
+.band{background:var(--g);height:52px;border-radius:0 0 26px 26px}
+.todo{margin-top:-42px;background:var(--card);border-radius:18px;padding:14px 16px;box-shadow:0 6px 22px rgba(11,79,156,.16);display:flex;gap:14px;align-items:center;width:100%;text-align:left;font-weight:400;border:2px solid transparent}
 .todo.on{border-color:var(--acc)}
-.todo b{font:700 40px/1 "Inter Tight",sans-serif;color:var(--acc)}
-.todo .t{font-weight:600;font-size:17px}.todo .s{color:var(--mut);font-size:14px}
-.chips{display:flex;gap:8px;overflow-x:auto;padding:14px 0 4px;scrollbar-width:none}
-.chip{flex:none;background:var(--card);border:1px solid var(--line);border-radius:22px;min-height:40px;padding:0 14px;font-weight:500;font-size:14px;white-space:nowrap}
-.chip b{margin-left:6px}.chip.on{background:var(--g);color:#fff;border-color:var(--g)}
-.chip.w b{color:var(--warn)}.chip.on.w b{color:#ffb3a6}
+.todo::before{content:"";width:46px;height:46px;border-radius:14px;flex:none;background:light-dark(#e6effc,#1b2a42) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231366c9' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 13 6.5 5.5h11L20 13v5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18z'/%3E%3Cpath d='M4 13h5l1 2h4l1-2h5'/%3E%3C/svg%3E") center/24px no-repeat}
+.todo>div{flex:1}
+.todo b{font-size:34px;line-height:1;font-weight:700;color:var(--acc)}
+.todo .t{font-weight:600;font-size:16px}.todo .s{color:var(--mut);font-size:13px}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:14px 0 4px;scrollbar-width:none;margin:0 -16px;padding-inline:16px}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;background:var(--card);border:1px solid var(--line);border-radius:22px;min-height:38px;padding:0 14px;font-weight:500;font-size:14px;white-space:nowrap}
+.chip b{margin-left:6px;font-weight:700}.chip.on{background:var(--g);color:#fff;border-color:var(--g)}
+.chip.w b{color:var(--warn)}.chip.on.w b{color:#ffc2bb}
 </style>
-<header class="top">
+<header class="appbar">
   <div class="wrap">
-    <div><h1>Quản lý hồ sơ</h1><p class="who" id="who"></p></div>
-    <div class="tb"><button class="btn-new" id="newBtn">+ Tiếp nhận hồ sơ</button><button class="ghost" id="repBtn" hidden>Báo cáo thống kê</button><button class="ghost" id="refreshBtn" aria-label="Tải lại">Tải lại</button></div>
+    <div class="logo"><svg class="i"><use href="#ic-folder"/></svg></div>
+    <div class="tt"><h1>Hồ sơ</h1><p class="who" id="who"></p></div>
+    <button class="ibtn" id="refreshBtn" aria-label="Tải lại dữ liệu"><svg class="i"><use href="#ic-ref"/></svg></button>
   </div>
 </header>
+<div class="band"></div>
 <div class="wrap">
   <button class="todo" id="todo"></button>
   <div class="chips" id="chips"></div>
 </div>
 
 <style>
-.tools{display:flex;gap:8px;margin:8px 0;flex-wrap:wrap}
-.tools input{flex:2 1 100%}.tools select{flex:1 1 150px}
+.tools{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin:10px 0}
+.srch{grid-column:1/-1;position:relative}
+.srch svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--mut);width:20px;height:20px}
+.srch input{padding-left:40px;border-radius:14px}
 .list{display:grid;gap:10px;padding-bottom:16px}
-.case{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;text-align:left;font-weight:400;display:block;width:100%}
-.case.mine{border-left:5px solid var(--acc)}
+.case{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;text-align:left;font-weight:400;display:block;width:100%;box-shadow:var(--sh)}
+.case:active{transform:scale(.99)}
+.case.mine{border-left:4px solid var(--acc)}
 .r1{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
-.case h3{font-size:18px}
-.meta{color:var(--mut);font-size:14px;margin-top:2px}
+.case h3{font-size:17px;font-weight:600}
+.meta{color:var(--mut);font-size:13px;margin-top:2px}
 .track{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:12px 0 6px}
 .track i{height:6px;border-radius:4px;background:var(--line)}.track i.d{background:var(--acc)}
 .tl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;font-size:11px;color:var(--mut)}
-.r2{display:flex;justify-content:space-between;gap:8px;font-size:14px;flex-wrap:wrap;margin-top:8px}
+.r2{display:flex;justify-content:space-between;gap:8px;font-size:13.5px;flex-wrap:wrap;margin-top:8px}
 .due{white-space:nowrap;color:var(--mut)}.due.late{color:var(--warn);font-weight:600}
 .pill{white-space:nowrap;font-size:12px;font-weight:600;padding:4px 10px;border-radius:20px}
-.p-new{background:light-dark(#e3eefc,#1e3350);color:light-dark(#1d4f91,#a9c8f2)}
-.p-run{background:light-dark(#e6f5c8,#23402b);color:light-dark(#2f5a10,#b8e59a)}
-.p-hold{background:light-dark(#fff0d9,#3d2e14);color:var(--amb)}
-.p-ret{background:light-dark(#efe5fb,#33264a);color:light-dark(#5b2d91,#cfb2f2)}
-.p-done{background:light-dark(#e2ece9,#22302c);color:var(--mut)}
-.p-late{background:light-dark(#ffe4df,#47221c);color:var(--warn)}
-.empty{text-align:center;color:var(--mut);padding:36px 16px;background:var(--card);border:1px dashed var(--line);border-radius:14px}
-.foot{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;padding:8px 0 32px}
-.foot button{background:transparent;border:1px solid var(--line)}
-.mode{text-align:center;font-size:13px;color:var(--mut);padding-bottom:24px}
+.p-new{background:light-dark(#e3edfc,#1c2f4f);color:light-dark(#1450a3,#a9c8f2)}
+.p-run{background:light-dark(#dff5ec,#173a2c);color:light-dark(#11734a,#8fe0bb)}
+.p-hold{background:light-dark(#fff1d9,#3d2e14);color:var(--amb)}
+.p-ret{background:light-dark(#efe7fc,#30254a);color:light-dark(#5b2d91,#cfb2f2)}
+.p-done{background:light-dark(#e9edf3,#222b38);color:var(--mut)}
+.p-late{background:light-dark(#fde6e3,#47221c);color:var(--warn)}
+.empty{text-align:center;color:var(--mut);padding:36px 16px;background:var(--card);border:1px dashed var(--line);border-radius:16px}
+.mode{text-align:center;font-size:12.5px;color:var(--mut);padding:8px 0 16px}
+.fab{position:fixed;right:16px;bottom:calc(88px + env(safe-area-inset-bottom));z-index:7;display:flex;align-items:center;gap:8px;background:var(--g2);color:#fff;border-radius:18px;min-height:56px;padding:0 20px 0 16px;box-shadow:0 8px 22px rgba(19,102,201,.4);font-size:15px}
+.fab svg{stroke-width:2.6}
+.nav{position:fixed;left:0;right:0;bottom:0;z-index:7;background:var(--card);border-top:1px solid var(--line);padding:6px 8px calc(6px + env(safe-area-inset-bottom));display:flex;justify-content:center}
+.nav .in{display:flex;width:100%;max-width:560px}
+.nav button{flex:1;background:none;display:grid;justify-items:center;gap:2px;padding:6px 0;min-height:56px;font-size:12px;font-weight:500;color:var(--mut);border-radius:14px}
+.nav button svg{width:24px;height:24px;padding:2px 14px;box-sizing:content-box;border-radius:14px}
+.nav button.on{color:var(--acc);font-weight:600}.nav button.on svg{background:light-dark(#e3edfc,#1c2f4f)}
 @media(max-width:480px){.tl{display:none}}
 </style>
 <main class="wrap">
   <div class="tools">
-    <input id="q" type="search" placeholder="Tra cứu theo mã, họ tên, số điện thoại…" aria-label="Tra cứu">
+    <div class="srch"><svg class="i"><use href="#ic-search"/></svg><input id="q" type="search" placeholder="Tra cứu mã, họ tên, số điện thoại…" aria-label="Tra cứu"></div>
     <select id="fg" aria-label="Lọc nhóm thủ tục"></select>
     <select id="ft" aria-label="Lọc loại thủ tục"></select>
   </div>
   <div class="list" id="list"></div>
-  <div class="foot"><button id="setBtn">Cài đặt</button><button id="outBtn">Đăng xuất</button></div>
   <div class="mode" id="modeLine"></div>
 </main>
+<button class="fab" id="newBtn" aria-label="Tiếp nhận hồ sơ mới"><svg class="i"><use href="#ic-plus"/></svg>Tiếp nhận</button>
+<nav class="nav" aria-label="Điều hướng"><div class="in">
+  <button id="navList" class="on"><svg class="i"><use href="#ic-list"/></svg>Hồ sơ</button>
+  <button id="repBtn" hidden><svg class="i"><use href="#ic-chart"/></svg>Báo cáo</button>
+  <button id="setBtn"><svg class="i"><use href="#ic-set"/></svg>Cài đặt</button>
+  <button id="outBtn"><svg class="i"><use href="#ic-out"/></svg>Đăng xuất</button>
+</div></nav>
 </div>
 
 <style>
-dialog{border:0;padding:0;border-radius:18px 18px 0 0;width:100%;max-width:640px;max-height:92vh;margin:auto auto 0;background:var(--bg);color:var(--ink)}
-@media(min-width:700px){dialog{border-radius:18px;margin:auto}}
-dialog::backdrop{background:rgba(0,20,15,.5)}
+dialog{border:0;padding:0;border-radius:22px 22px 0 0;width:100%;max-width:640px;max-height:94vh;max-height:94dvh;margin:auto auto 0;background:var(--bg);color:var(--ink);box-shadow:0 -10px 40px rgba(0,30,80,.25)}
+dialog[open]{animation:up .22s ease-out}
+@keyframes up{from{transform:translateY(30px);opacity:.6}}
+@media(min-width:700px){dialog{border-radius:22px;margin:auto}}
+dialog::backdrop{background:rgba(8,25,50,.5)}
 .dh{position:sticky;top:0;background:var(--g);color:#fff;padding:16px;display:flex;justify-content:space-between;gap:8px;align-items:flex-start;z-index:1}
-.dh h2{font-size:22px}.dh p{margin:4px 0 0;color:var(--lime);font-size:14px}
-.x{background:rgba(255,255,255,.15);color:#fff}
-.db{padding:16px;display:grid;gap:14px}
-.info{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px;font-size:14px}
-.info span{display:block;color:var(--mut);font-size:13px}
+.dh h2{font-size:20px}.dh p{margin:4px 0 0;color:var(--lime);font-size:13.5px}
+.x{background:rgba(255,255,255,.16);color:#fff;border-radius:22px}
+.db{padding:16px 16px calc(24px + env(safe-area-inset-bottom));display:grid;gap:14px}
+.info{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px;font-size:14px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px}
+.info span{display:block;color:var(--mut);font-size:12.5px}
 .stg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;text-align:center;font-size:12px}
-.stg div{padding:10px 4px;border-radius:10px;background:var(--card);border:1px solid var(--line);color:var(--mut)}
+.stg div{padding:10px 4px;border-radius:12px;background:var(--card);border:1px solid var(--line);color:var(--mut)}
 .stg .d{background:var(--acc);border-color:var(--acc);color:#fff}
 .stg .c{border:2px solid var(--acc);color:var(--ink);font-weight:600}
-.acts{display:grid;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
-.acts h3{font-size:16px}
+.acts{display:grid;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px}
+.acts h3{font-size:15px}
 .row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1 1 150px}
 .log{display:grid;gap:8px;font-size:14px}
 .log div{border-left:3px solid var(--line);padding-left:10px}
@@ -148,28 +194,28 @@ dialog::backdrop{background:rgba(0,20,15,.5)}
 textarea{min-height:70px;resize:vertical}
 .ulist{display:grid;gap:8px}
 .feeBox{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:14px}.feeBox:empty{display:none}.feeBox b{text-align:right;font-variant-numeric:tabular-nums}
-.type{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;gap:8px}
-.rp-mode{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-.rp-mode button{background:var(--card);border:1px solid var(--line);font-weight:500}.rp-mode button.on{background:var(--g);color:#fff;border-color:var(--g)}
+.type{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;display:grid;gap:8px}
+.rp-mode{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:4px}
+.rp-mode button{background:none;font-weight:500;min-height:40px;border-radius:10px}.rp-mode button.on{background:var(--g);color:#fff}
 .rp-nav{display:flex;gap:8px;align-items:center}.rp-nav button{flex:none;background:var(--card);border:1px solid var(--line);padding:0 14px}.rp-nav .lbl{flex:1;text-align:center;font-weight:600}
 .rp-range{display:flex;gap:8px;flex-wrap:wrap}.rp-range label{flex:1 1 140px}
 .kpi{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-.kpi div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px}
-.kpi b{display:block;font:700 clamp(18px,5vw,24px)/1.1 "Inter Tight",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.kpi div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
+.kpi b{display:block;font-size:clamp(17px,4.8vw,22px);line-height:1.15;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
 .kpi span{font-size:12px;color:var(--mut)}
 .kpi .m b{color:var(--acc)}.kpi .w b{color:var(--warn)}
 @media(max-width:480px){.kpi{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.rtab{width:100%;border-collapse:collapse;font-size:13px;background:var(--card);border-radius:12px;overflow:hidden}
+.rtab{width:100%;border-collapse:collapse;font-size:13px;background:var(--card)}
 .rtab th,.rtab td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .rtab th:first-child,.rtab td:first-child{text-align:left;white-space:normal;min-width:130px}
 .rtab thead th{color:var(--mut);font-weight:600;font-size:12px}
-.rtab .gr td{background:light-dark(#eef6e4,#1d2c22);font-weight:700}
+.rtab .gr td{background:light-dark(#eaf1fc,#1a273c);font-weight:700}
 .rtab .tot td{font-weight:700;border-top:2px solid var(--ink)}
-.rscroll{overflow-x:auto;border:1px solid var(--line);border-radius:12px}
-.urow{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
-.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9;max-width:90vw}
+.rscroll{overflow-x:auto;border:1px solid var(--line);border-radius:14px}
+.urow{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px;display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
+.toast{position:fixed;left:50%;bottom:calc(150px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:20;max-width:90vw}
 .toast.on{opacity:1}
-.busy{position:fixed;top:0;left:0;height:3px;background:var(--lime);width:30%;z-index:10;animation:ld 1s infinite linear}
+.busy{position:fixed;top:0;left:0;height:3px;background:#7fb2f5;width:30%;z-index:30;animation:ld 1s infinite linear}
 @keyframes ld{from{transform:translateX(-100%)}to{transform:translateX(400%)}}
 </style>
 <dialog id="dlg"></dialog>
@@ -507,7 +553,11 @@ $('fg').onchange=e=>{fg=e.target.value;ft='';render()};
 
 // ---------- Hộp thoại ----------
 const dlg=$('dlg');
-function open(html){dlg.innerHTML=html;if(!dlg.open)dlg.showModal();dlg.scrollTop=0}
+let skipPop=false;
+function open(html){dlg.innerHTML=html;if(!dlg.open){dlg.showModal();try{history.pushState({dlg:1},'')}catch(e){}}dlg.scrollTop=0}
+// Nút Quay lại (Android) đóng hộp đang mở thay vì thoát app
+window.addEventListener('popstate',()=>{if(skipPop){skipPop=false;return}if(dlg.open)dlg.close()});
+dlg.addEventListener('close',()=>{try{if(history.state&&history.state.dlg){skipPop=true;history.back()}}catch(e){}});
 function close(){if(dlg.open)dlg.close();render()}
 dlg.addEventListener('click',e=>{if(e.target===dlg)close()});
 dlg.addEventListener('close',render);
@@ -673,8 +723,11 @@ function apiForm(){
   $('af').onsubmit=e=>{e.preventDefault();apiUrl=e.target.url.value.trim();ls.set('qlhs2-api',apiUrl);logout();close();toast(apiUrl?'Đã lưu địa chỉ máy chủ':'Đã chuyển về chế độ dùng thử')};
 }
 $('apiBtn').onclick=apiForm;
-$('setBtn').onclick=settings;
-$('repBtn').onclick=()=>{rpSet(rp.mode||'week');report()};
+const navOn=id=>document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('on',x.id===id));
+$('setBtn').onclick=()=>{navOn('setBtn');settings()};
+$('navList').onclick=()=>{if(dlg.open)dlg.close();navOn('navList');window.scrollTo({top:0,behavior:'smooth'})};
+dlg.addEventListener('close',()=>navOn('navList'));
+$('repBtn').onclick=()=>{navOn('repBtn');rpSet(rp.mode||'week');report()};
 $('newBtn').onclick=()=>form();
 
 function copy(text,msg){
