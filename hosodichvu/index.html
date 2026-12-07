@@ -475,7 +475,8 @@ function showLogin(){
   $('appView').hidden=true;$('loginView').hidden=false;
   $('demoBox').hidden=!!apiUrl;
   $('apiBtn').hidden=!!FIXED_API;
-  $('modeText').textContent=apiUrl?'Đăng nhập bằng tài khoản được cấp':'Đang ở chế độ dùng thử trên máy này';
+  $('modeText').textContent=apiUrl?'':'Đang ở chế độ dùng thử trên máy này';
+  $('modeText').hidden=!!apiUrl;
 }
 async function doLogin(username,password){
   $('loginErr').textContent='';$('loginBtn').disabled=true;
