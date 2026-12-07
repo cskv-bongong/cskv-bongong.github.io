@@ -30,6 +30,8 @@ input,select,textarea{width:100%;min-height:46px;border:1px solid var(--line);bo
 svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .wrap{max-width:880px;margin:0 auto;padding:0 16px}
 [hidden]{display:none!important}
+/* Ô mật khẩu dạng chữ được che: điện thoại/trình duyệt không hỏi "Lưu mật khẩu" */
+.pw{-webkit-text-security:disc;text-security:disc}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -67,8 +69,8 @@ label{display:grid;gap:5px;font-size:14px;font-weight:500}
   <div class="brand"><div class="logo"><svg class="i"><use href="#ic-folder"/></svg></div><h1>Hồ sơ</h1><p>Theo dõi tiếp nhận và xử lý hồ sơ</p></div>
   <form class="lbox" id="loginForm">
     <p id="modeText">Đăng nhập để tiếp tục</p>
-    <label>Tên đăng nhập<input name="username" autocomplete="username" autocapitalize="none" required></label>
-    <label>Mật khẩu<input name="password" type="password" autocomplete="current-password" required></label>
+    <label>Tên đăng nhập<input name="username" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="none" data-lpignore="true" required></label>
+    <label>Mật khẩu<input name="password" type="text" class="pw" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="none" data-lpignore="true" required></label>
     <div class="err" id="loginErr"></div>
     <button class="b1" type="submit" id="loginBtn">Đăng nhập</button>
     <div class="demo" id="demoBox">
@@ -526,7 +528,7 @@ async function doLogin(username,password){
   catch(e){$('loginErr').textContent=e.message}
   finally{$('loginBtn').disabled=false}
 }
-$('loginForm').onsubmit=e=>{e.preventDefault();const f=e.target;doLogin(f.username.value.trim(),f.password.value)};
+$('loginForm').onsubmit=e=>{e.preventDefault();const f=e.target,pw=f.password.value;f.password.value='';doLogin(f.username.value.trim(),pw)};
 document.querySelectorAll('[data-demo]').forEach(b=>b.onclick=()=>doLogin(b.dataset.demo,'123'));
 function logout(expired){if(expired!==true&&sess&&apiUrl){const t=sess.token;fetch(apiUrl,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'logout',token:t})}).catch(()=>{})}clearInterval(timer);clearCache();since=0;sess=null;ls.del('qlhs2-sess');ls.del('qlhs2-last');cases=[];types=[];users=[];showLogin();if(expired===true)$('loginErr').textContent='Phiên đăng nhập hết hạn, hãy đăng nhập lại.'}
 $('outBtn').onclick=logout;
@@ -695,10 +697,10 @@ function settings(){
    <div class="row"><button class="b2" data-a="addGroup">+ Thêm nhóm</button><button class="b1" data-a="saveTypes">Lưu thủ tục</button></div>`:''}
    <h3 style="font-size:17px;margin-top:6px">Tài khoản của tôi</h3>
    <div class="type">
-    <label>Tên đăng nhập<input id="pU" value="${esc(sess.user.username)}" autocapitalize="none" autocomplete="username"></label>
+    <label>Tên đăng nhập<input id="pU" value="${esc(sess.user.username)}"  autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="none" data-lpignore="true"></label>
     <label>Họ và tên<input id="pN" value="${esc(sess.user.name)}"></label>
-    <label>Mật khẩu mới (để trống nếu không đổi, ít nhất 8 ký tự)<input id="pNew" type="password" autocomplete="new-password" minlength="8"></label>
-    <label>Mật khẩu hiện tại * (bắt buộc để xác nhận)<input id="pOld" type="password" autocomplete="current-password"></label>
+    <label>Mật khẩu mới (để trống nếu không đổi, ít nhất 8 ký tự)<input id="pNew" type="text" class="pw" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="none" data-lpignore="true" minlength="8"></label>
+    <label>Mật khẩu hiện tại * (bắt buộc để xác nhận)<input id="pOld" type="text" class="pw" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="none" data-lpignore="true"></label>
     <p class="hint" style="margin:0">Đổi họ tên thì tên trong các hồ sơ cũ cũng đổi theo. Đổi mật khẩu thì các máy khác đang đăng nhập tài khoản này sẽ bị đăng xuất.</p>
     <button class="b1" data-a="profile">Lưu thay đổi tài khoản</button>
    </div>
@@ -767,7 +769,7 @@ function userForm(un){
    <label>Tên đăng nhập *<input name="username" required value="${esc(u&&u.username)}" ${u?'readonly':''} autocapitalize="none"></label>
    <label>Họ tên hiển thị<input name="name" value="${esc(u&&u.name)}"></label>
    <label>Quyền<select name="role"><option value="A" ${u&&u.role==='A'?'selected':''}>A – Tiếp nhận &amp; trả kết quả</option><option value="B" ${u&&u.role==='B'?'selected':''}>B – Toàn quyền</option></select></label>
-   <label>${u?'Mật khẩu mới (để trống nếu không đổi, ít nhất 8 ký tự)':'Mật khẩu * (ít nhất 8 ký tự)'}<input name="password" type="password" minlength="8" autocomplete="new-password" ${u?'':'required'}></label>
+   <label>${u?'Mật khẩu mới (để trống nếu không đổi, ít nhất 8 ký tự)':'Mật khẩu * (ít nhất 8 ký tự)'}<input name="password" type="text" class="pw" autocomplete="off" autocorrect="off" spellcheck="false" autocapitalize="none" data-lpignore="true" minlength="8" ${u?'':'required'}></label>
    ${u?`<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="active" style="width:22px;min-height:22px" ${u.active?'checked':''}> Đang hoạt động (bỏ chọn để khóa)</label>`:''}
    <div class="err" id="uErr"></div><button class="b1" type="submit">Lưu tài khoản</button></form>`);
   $('uf').onsubmit=async e=>{e.preventDefault();const f=e.target;
