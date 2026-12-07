@@ -150,8 +150,13 @@
   </section>
 
   <section id="manChinh" class="hidden">
+    <div class="the hidden" id="khungTrang">
+      <label class="o" for="chonTrang" style="margin-top:0">Làng đang xem</label>
+      <select id="chonTrang"></select>
+    </div>
+
     <div class="the">
-      <h3>Tổng quan toàn xã</h3>
+      <h3>Tổng quan</h3>
       <div class="so-lieu">
         <div class="o-so"><div class="nhan">Tổng công dân</div><div class="so" id="sTong">–</div></div>
         <div class="o-so da"><div class="nhan">Đã tích hợp</div><div class="so" id="sDa">–</div></div>
@@ -234,6 +239,8 @@ const API_URL = 'https://script.google.com/macros/s/AKfycbwUA_4FBiQQIrou9VlGmg7a
 const $ = s => document.querySelector(s);
 const st = {
   token: luuDoc('tc_token'), ten: luuDoc('tc_ten'), role: luuDoc('tc_role') || 'canbo', trang: luuDoc('tc_trang'),
+  dsTrang: (() => { try { return JSON.parse(luuDoc('tc_dstrang') || 'null'); } catch(e){ return null; } })(),
+  trangChon: luuDoc('tc_trangchon'),
   q: '', thon: '', danToc: 'all', tichHop: 'chua', page: 0, items: [], total: 0
 };
 const NHAN_TT = { chua: 'Chưa tích hợp', vande: '⚠ Có vấn đề', da: '✓ Đã tích hợp' };
@@ -258,7 +265,7 @@ async function api(action, data = {}){
     r = await fetch(API_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action, token: st.token, ...data })
+      body: JSON.stringify({ action, token: st.token, trang: st.trangChon || '', ...data })
     });
   }catch(e){ throw new Error('Không kết nối được máy chủ. Kiểm tra mạng.'); }
   let j;
@@ -283,7 +290,13 @@ function hienManHinh(){
   $('#manChinh').classList.toggle('hidden', !daDN);
   $('#tenCanBo').classList.toggle('hidden', !daDN);
   $('#nutDangXuat').classList.toggle('hidden', !daDN);
-  $('#tenCanBo').textContent = st.ten + (st.trang && st.trang !== 'CongDan' ? ' · ' + st.trang : '') + (laDuyet() ? ' · kiểm tra' : '');
+  const nhanTrang = st.dsTrang ? ((st.dsTrang.find(x => x.ten === st.trangChon) || {}).nhan || '') : (st.trang && st.trang !== 'CongDan' ? st.trang : '');
+  $('#tenCanBo').textContent = st.ten + (nhanTrang ? ' · ' + nhanTrang : '') + (laDuyet() ? ' · kiểm tra' : '');
+  $('#khungTrang').classList.toggle('hidden', !(daDN && st.dsTrang && st.dsTrang.length > 1));
+  if (st.dsTrang){
+    $('#chonTrang').innerHTML = st.dsTrang.map(x => `<option value="${esc(x.ten)}">${esc(x.nhan)}</option>`).join('');
+    $('#chonTrang').value = st.trangChon;
+  }
   $('#khungHoDoDang').classList.toggle('hidden', !laDuyet());
   if (daDN){ chonLocTichHop(laDuyet() ? 'chuakt' : 'chua'); st.canTQ = true; timKiem(); }
 }
@@ -294,7 +307,11 @@ $('#formDangNhap').addEventListener('submit', async e => {
   try{
     const j = await api('login', { u: $('#u').value, p: $('#p').value });
     st.token = j.token; st.ten = j.name; st.role = j.role; st.trang = j.trang || '';
+    st.dsTrang = j.dsTrang || null;
+    if (st.dsTrang && !st.dsTrang.some(x => x.ten === st.trangChon)) st.trangChon = st.dsTrang.length ? st.dsTrang[0].ten : '';
+    if (!st.dsTrang) st.trangChon = '';
     luuGhi('tc_token', j.token); luuGhi('tc_ten', j.name); luuGhi('tc_role', j.role); luuGhi('tc_trang', st.trang);
+    luuGhi('tc_dstrang', st.dsTrang ? JSON.stringify(st.dsTrang) : ''); luuGhi('tc_trangchon', st.trangChon);
     $('#p').value = '';
     hienManHinh();
   }catch(err){ $('#loiDangNhap').textContent = err.message; }
@@ -303,11 +320,17 @@ $('#formDangNhap').addEventListener('submit', async e => {
 
 function dangXuat(hetPhien){
   if (!hetPhien && st.token) api('logout').catch(()=>{});
-  st.token = ''; st.ten = ''; st.role = 'canbo'; st.trang = '';
-  luuGhi('tc_token',''); luuGhi('tc_ten',''); luuGhi('tc_role',''); luuGhi('tc_trang','');
+  st.token = ''; st.ten = ''; st.role = 'canbo'; st.trang = ''; st.dsTrang = null; st.trangChon = '';
+  luuGhi('tc_token',''); luuGhi('tc_ten',''); luuGhi('tc_role',''); luuGhi('tc_trang',''); luuGhi('tc_dstrang',''); luuGhi('tc_trangchon','');
   hienManHinh();
 }
 $('#nutDangXuat').addEventListener('click', () => dangXuat(false));
+// Quản trị toàn bộ: đổi làng đang xem
+$('#chonTrang').addEventListener('change', e => {
+  st.trangChon = e.target.value; luuGhi('tc_trangchon', st.trangChon);
+  st.thon = ''; st.q = ''; st.namSinh = ''; $('#q').value = ''; $('#namSinh').value = '';
+  hienManHinh();
+});
 
 /* ---------- Tổng quan ---------- */
 function veTongQuan(j){
