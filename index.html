@@ -233,7 +233,7 @@ const API_URL = 'https://script.google.com/macros/s/AKfycbwUA_4FBiQQIrou9VlGmg7a
 
 const $ = s => document.querySelector(s);
 const st = {
-  token: luuDoc('tc_token'), ten: luuDoc('tc_ten'), role: luuDoc('tc_role') || 'canbo',
+  token: luuDoc('tc_token'), ten: luuDoc('tc_ten'), role: luuDoc('tc_role') || 'canbo', trang: luuDoc('tc_trang'),
   q: '', thon: '', danToc: 'all', tichHop: 'chua', page: 0, items: [], total: 0
 };
 const NHAN_TT = { chua: 'Chưa tích hợp', vande: '⚠ Có vấn đề', da: '✓ Đã tích hợp' };
@@ -283,7 +283,7 @@ function hienManHinh(){
   $('#manChinh').classList.toggle('hidden', !daDN);
   $('#tenCanBo').classList.toggle('hidden', !daDN);
   $('#nutDangXuat').classList.toggle('hidden', !daDN);
-  $('#tenCanBo').textContent = st.ten + (laDuyet() ? ' · kiểm tra' : '');
+  $('#tenCanBo').textContent = st.ten + (st.trang && st.trang !== 'CongDan' ? ' · ' + st.trang : '') + (laDuyet() ? ' · kiểm tra' : '');
   $('#khungHoDoDang').classList.toggle('hidden', !laDuyet());
   if (daDN){ chonLocTichHop(laDuyet() ? 'chuakt' : 'chua'); st.canTQ = true; timKiem(); }
 }
@@ -293,8 +293,8 @@ $('#formDangNhap').addEventListener('submit', async e => {
   const nut = $('#nutDangNhap'); nut.disabled = true; $('#loiDangNhap').textContent = '';
   try{
     const j = await api('login', { u: $('#u').value, p: $('#p').value });
-    st.token = j.token; st.ten = j.name; st.role = j.role;
-    luuGhi('tc_token', j.token); luuGhi('tc_ten', j.name); luuGhi('tc_role', j.role);
+    st.token = j.token; st.ten = j.name; st.role = j.role; st.trang = j.trang || '';
+    luuGhi('tc_token', j.token); luuGhi('tc_ten', j.name); luuGhi('tc_role', j.role); luuGhi('tc_trang', st.trang);
     $('#p').value = '';
     hienManHinh();
   }catch(err){ $('#loiDangNhap').textContent = err.message; }
@@ -303,8 +303,8 @@ $('#formDangNhap').addEventListener('submit', async e => {
 
 function dangXuat(hetPhien){
   if (!hetPhien && st.token) api('logout').catch(()=>{});
-  st.token = ''; st.ten = ''; st.role = 'canbo';
-  luuGhi('tc_token',''); luuGhi('tc_ten',''); luuGhi('tc_role','');
+  st.token = ''; st.ten = ''; st.role = 'canbo'; st.trang = '';
+  luuGhi('tc_token',''); luuGhi('tc_ten',''); luuGhi('tc_role',''); luuGhi('tc_trang','');
   hienManHinh();
 }
 $('#nutDangXuat').addEventListener('click', () => dangXuat(false));
