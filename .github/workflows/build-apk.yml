@@ -5,11 +5,13 @@ on:
     branches: [main]
     paths:
       - 'hosodichvu/android/package.json'
+      - 'hosodichvu/android/package-lock.json'
       - 'hosodichvu/android/capacitor.config.json'
       - 'hosodichvu/android/res/**'
       - '.github/workflows/build-apk.yml'
+# Chỉ cần quyền đọc: APK chưa ký được lưu ở mục Artifacts của lần chạy, không commit vào kho nữa
 permissions:
-  contents: write
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -25,7 +27,7 @@ jobs:
       - name: Tao du an Android
         working-directory: hosodichvu/android
         run: |
-          npm install --no-audit --no-fund
+          npm ci --no-audit --no-fund
           npx cap add android
           RES=android/app/src/main/res
           rm -rf $RES/mipmap-anydpi-v26 $RES/drawable-land-* $RES/drawable-port-*
@@ -33,11 +35,9 @@ jobs:
       - name: Dong goi
         working-directory: hosodichvu/android/android
         run: ./gradlew assembleRelease --no-daemon -q
-      - name: Luu ban chua ky
-        run: |
-          cp hosodichvu/android/android/app/build/outputs/apk/release/app-release-unsigned.apk hosodichvu/android/ho-so-unsigned.apk
-          git config user.name "github-actions"
-          git config user.email "github-actions@users.noreply.github.com"
-          git add hosodichvu/android/ho-so-unsigned.apk
-          git commit -m "Dong goi APK Ho so (chua ky)"
-          git push
+      - name: Luu ban chua ky (tai ve o muc Artifacts cua lan chay)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ho-so-unsigned
+          path: hosodichvu/android/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          retention-days: 30

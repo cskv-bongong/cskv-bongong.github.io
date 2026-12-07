@@ -267,6 +267,15 @@ var DEFAULT_TYPES = [
   {group: 'Tư pháp', name: 'Cấp bản sao trích lục hộ tịch', days: 1, fee: 0, cost: 0}
 ];
 function atToDate(at) { var m = String(at || '').match(/(\d{2})\/(\d{2})\/(\d{4})/); return m ? m[3] + '-' + m[2] + '-' + m[1] : ''; }
+// Ngày dạng yyyy-mm-dd (chặn dữ liệu lạ, chống chèn mã qua ô ngày)
+function isYmd(s) { return /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && !isNaN(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10))); }
+function addDaysYmd(s, n) { var d = new Date(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10) + (Number(n) || 0))); return d.toISOString().slice(0, 10); }
+// Quá hạn: chưa trả, chưa xóa, hạn trả trước hôm nay
+function isLate(c, today) { return !c.deleted && !!c.due && c.status !== 'DA_TRA' && String(c.due) < String(today); }
+function hasLateNote(c) { return (c.log || []).some(function (x) { return x.late; }); }
+// Giới hạn độ dài (mỗi ô Google Sheet tối đa 50.000 ký tự)
+var MAX_LEN = {code: 50, name: 100, phone: 20, note: 1000};
+function lim(v, k, label) { var s = str(v); if (s.length > MAX_LEN[k]) throw new Error(label + ' tối đa ' + MAX_LEN[k] + ' ký tự'); return s; }
 
 function newId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 function str(v) { return String(v == null ? '' : v).trim(); }
@@ -279,61 +288,74 @@ function canDo(role, act, c) {
   var f = FLOW[act];
   return !!f && !c.deleted && role !== 'C' && f.from.indexOf(c.status) >= 0 && (role === 'B' || f.roles.indexOf(role) >= 0);
 }
+// Hạn trả tự tính = ngày tiếp nhận + số ngày của thủ tục; sau khi tạo không ai sửa được
 function coreCreate(cases, me, d, at, today, types) {
   noC(me);
-  var code = str(d.code), name = str(d.name), type = str(d.type);
+  var code = lim(d.code, 'code', 'Mã hồ sơ'), name = lim(d.name, 'name', 'Họ tên'), type = str(d.type);
   if (!code || !name || !type) throw new Error('Cần nhập mã hồ sơ, họ tên và thủ tục');
   var ty = null;
   for (var k = 0; k < (types || []).length; k++) if (types[k].name === type) ty = types[k];
   if (!ty) throw new Error('Thủ tục "' + type + '" không có trong danh sách');
+  var received = str(d.received) || today;
+  if (!isYmd(received)) throw new Error('Ngày tiếp nhận không hợp lệ');
   for (var i = 0; i < cases.length; i++) if (str(cases[i].code).toLowerCase() === code.toLowerCase()) throw new Error('Mã hồ sơ ' + code + ' đã tồn tại');
-  var c = {id: newId(), code: code, name: name, phone: str(d.phone), type: type, group: ty.group || 'Khác', doneDate: '', fee: Number(ty.fee) || 0, cost: Number(ty.cost) || 0,
-    received: str(d.received) || today, due: str(d.due), status: 'CHO_NHAN', result: '',
-    createdBy: me.name, assignee: '', note: str(d.note), updatedAt: at,
+  var c = {id: newId(), code: code, name: name, phone: lim(d.phone, 'phone', 'Số điện thoại'), type: type, group: ty.group || 'Khác', doneDate: '', fee: Number(ty.fee) || 0, cost: Number(ty.cost) || 0,
+    received: received, due: addDaysYmd(received, ty.days), status: 'CHO_NHAN', result: '',
+    createdBy: me.name, assignee: '', note: lim(d.note, 'note', 'Ghi chú'), updatedAt: at,
     log: [{at: at, by: me.name, text: 'Tiếp nhận hồ sơ, chuyển sang bộ phận xử lý'}]};
   cases.unshift(c);
   return c;
 }
+// Chỉ sửa được mã, họ tên, SĐT, ghi chú; nhật ký ghi rõ cũ → mới
 function coreUpdate(cases, me, d, at) {
   noC(me);
   var c = findCase(cases, d.id);
   if (c.deleted) throw new Error('Hồ sơ đã bị xóa');
   if (c.status === 'DA_TRA' && me.role !== 'B') throw new Error('Hồ sơ đã trả kết quả, không sửa được');
-  var code = str(d.code);
-  if (!code || !str(d.name)) throw new Error('Cần nhập mã hồ sơ và họ tên');
-  for (var i = 0; i < cases.length; i++) if (cases[i] !== c && str(cases[i].code).toLowerCase() === code.toLowerCase()) throw new Error('Mã hồ sơ ' + code + ' đã tồn tại');
-  c.code = code; c.name = str(d.name); c.phone = str(d.phone);
-  c.received = str(d.received) || c.received; c.due = str(d.due); c.note = str(d.note);
+  var v = {code: lim(d.code, 'code', 'Mã hồ sơ'), name: lim(d.name, 'name', 'Họ tên'), phone: lim(d.phone, 'phone', 'Số điện thoại'), note: lim(d.note, 'note', 'Ghi chú')};
+  if (!v.code || !v.name) throw new Error('Cần nhập mã hồ sơ và họ tên');
+  for (var i = 0; i < cases.length; i++) if (cases[i] !== c && str(cases[i].code).toLowerCase() === v.code.toLowerCase()) throw new Error('Mã hồ sơ ' + v.code + ' đã tồn tại');
+  var label = {code: 'Mã hồ sơ', name: 'Họ tên', phone: 'SĐT', note: 'Ghi chú'}, ch = [];
+  for (var k in label) if (str(c[k]) !== v[k]) { ch.push(label[k] + ': ' + (str(c[k]) || '(trống)') + ' → ' + (v[k] || '(trống)')); c[k] = v[k]; }
+  if (!ch.length) throw new Error('Chưa có thay đổi nào');
   c.updatedAt = at;
-  c.log.push({at: at, by: me.name, text: 'Sửa thông tin hồ sơ'});
+  c.log.push({at: at, by: me.name, text: 'Sửa thông tin hồ sơ: ' + ch.join('; ')});
   return c;
 }
+// Hồ sơ quá hạn: người đang giữ phải ghi lý do khi thao tác; đã có ghi chú trễ hạn ở bước trước thì không bắt buộc nữa
+function needLateNote(c, at) { return isLate(c, atToDate(at)) && !hasLateNote(c); }
 function coreAct(cases, me, d, at) {
   noC(me);
   var c = findCase(cases, d.id);
   if (c.deleted) throw new Error('Hồ sơ đã bị xóa');
+  var note = lim(d.note, 'note', 'Nội dung'), late = isLate(c, atToDate(at));
   if (d.act === 'ghichu') {
-    if (!str(d.note)) throw new Error('Chưa nhập nội dung ghi chú');
-    c.log.push({at: at, by: me.name, text: 'Ghi chú: ' + str(d.note)});
+    if (!note) throw new Error('Chưa nhập nội dung ghi chú');
+    var e = {at: at, by: me.name, text: 'Ghi chú: ' + note};
+    if (late) e.late = 1;
+    c.log.push(e);
     c.updatedAt = at;
     return c;
   }
   if (!canDo(me.role, d.act, c)) throw new Error('Không thực hiện được thao tác này ở trạng thái hiện tại (có thể người khác vừa cập nhật). Hãy tải lại.');
   var f = FLOW[d.act];
-  if (f.needNote && !str(d.note)) throw new Error(d.act === 'bosung' ? 'Bắt buộc ghi lý do yêu cầu bổ sung' : 'Cần ghi rõ lý do / nội dung');
+  if (f.needNote && !note) throw new Error(d.act === 'bosung' ? 'Bắt buộc ghi lý do yêu cầu bổ sung' : 'Cần ghi rõ lý do / nội dung');
+  if (late && !note && !hasLateNote(c)) throw new Error('Hồ sơ đã quá hạn: bắt buộc ghi lý do trễ hạn vào ô Nội dung');
+  var en = {at: at, by: me.name, text: f.log + (note ? ': ' + note : '')};
+  if (late && note) en.late = 1;
   c.status = f.to;
   if (f.result) c.result = f.result;
   if (f.to === 'DA_TRA') c.doneDate = atToDate(at);
   if (d.act === 'nhan') c.assignee = me.name;
   c.updatedAt = at;
-  c.log.push({at: at, by: me.name, text: f.log + (str(d.note) ? ': ' + str(d.note) : '')});
+  c.log.push(en);
   return c;
 }
 function coreDelete(cases, me, d, at) {
   if (me.role !== 'B') throw new Error('Chỉ tài khoản quản trị được xóa hồ sơ');
   var c = findCase(cases, d.id);
   if (c.deleted) throw new Error('Hồ sơ này đã bị xóa trước đó');
-  if (!str(d.note)) throw new Error('Bắt buộc ghi lý do xóa hồ sơ');
+  if (!lim(d.note, 'note', 'Lý do')) throw new Error('Bắt buộc ghi lý do xóa hồ sơ');
   c.deleted = '1'; c.deletedBy = me.name; c.deletedAt = at; c.deleteReason = str(d.note);
   c.updatedAt = at;
   c.log.push({at: at, by: me.name, text: 'Xóa hồ sơ: ' + str(d.note)});
@@ -344,7 +366,8 @@ function coreRestore(cases, me, d, at) {
   var c = findCase(cases, d.id);
   if (!c.deleted) throw new Error('Hồ sơ này chưa bị xóa');
   c.deleted = ''; c.updatedAt = at;
-  c.log.push({at: at, by: me.name, text: 'Khôi phục hồ sơ' + (str(d.note) ? ': ' + str(d.note) : '')});
+  var n = lim(d.note, 'note', 'Ghi chú');
+  c.log.push({at: at, by: me.name, text: 'Khôi phục hồ sơ' + (n ? ': ' + n : '')});
   return c;
 }
 // Đổi họ tên: cập nhật tên trong mọi hồ sơ cũ (người tiếp nhận, xử lý, xóa, lịch sử)
@@ -377,7 +400,8 @@ const pad=n=>String(n).padStart(2,'0');
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
 const addDays=(s,n)=>{const [y,m,d]=s.split('-').map(Number);const t=new Date(y,m-1,d+n);return t.getFullYear()+'-'+pad(t.getMonth()+1)+'-'+pad(t.getDate())};
 const diff=(a,b)=>{const p=s=>{const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};return Math.round((p(a)-p(b))/864e5)};
-const vn=s=>s?String(s).split('-').reverse().join('/'):'';
+const vnRaw=s=>s?String(s).split('-').reverse().join('/'):'';
+const vn=s=>esc(vnRaw(s)); // luôn lọc khi in ra màn hình (chống chèn mã)
 const now=()=>{const d=new Date();return pad(d.getHours())+':'+pad(d.getMinutes())+' '+pad(d.getDate())+'/'+pad(d.getMonth()+1)+'/'+d.getFullYear()};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $=id=>document.getElementById(id);
@@ -438,7 +462,7 @@ function demo(action,d){
       const nu=str(d.username).toLowerCase()||u.username,nn=str(d.name)||u.name,ch=[];
       if(nu!==u.username){checkUsername(nu);if(s.users.some(x=>x.username.toLowerCase()===nu))throw new Error('Tên đăng nhập "'+nu+'" đã có người dùng')}
       if(nn!==u.name&&s.users.some(x=>x!==u&&x.name.toLowerCase()===nn.toLowerCase()))throw new Error('Họ tên "'+nn+'" đã có người dùng, hãy thêm chữ để phân biệt');
-      if(d.password&&d.password.length<4)throw new Error('Mật khẩu mới cần ít nhất 4 ký tự');
+      if(d.password&&d.password.length<8)throw new Error('Mật khẩu mới cần ít nhất 8 ký tự');
       if(nu!==u.username)ch.push('tên đăng nhập '+u.username+' → '+nu);if(nn!==u.name)ch.push('họ tên '+u.name+' → '+nn);if(d.password)ch.push('mật khẩu');
       if(!ch.length)throw new Error('Chưa có thay đổi nào');
       if(nn!==u.name){coreRenamePerson(s.cases,u.name,nn);s.cases.forEach(c=>delete c._dirty)}
@@ -504,11 +528,21 @@ async function doLogin(username,password){
 }
 $('loginForm').onsubmit=e=>{e.preventDefault();const f=e.target;doLogin(f.username.value.trim(),f.password.value)};
 document.querySelectorAll('[data-demo]').forEach(b=>b.onclick=()=>doLogin(b.dataset.demo,'123'));
-function logout(expired){if(expired!==true&&sess&&apiUrl){const t=sess.token;fetch(apiUrl,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'logout',token:t})}).catch(()=>{})}clearInterval(timer);clearCache();since=0;sess=null;ls.del('qlhs2-sess');cases=[];types=[];users=[];showLogin();if(expired===true)$('loginErr').textContent='Phiên đăng nhập hết hạn, hãy đăng nhập lại.'}
+function logout(expired){if(expired!==true&&sess&&apiUrl){const t=sess.token;fetch(apiUrl,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'logout',token:t})}).catch(()=>{})}clearInterval(timer);clearCache();since=0;sess=null;ls.del('qlhs2-sess');ls.del('qlhs2-last');cases=[];types=[];users=[];showLogin();if(expired===true)$('loginErr').textContent='Phiên đăng nhập hết hạn, hãy đăng nhập lại.'}
 $('outBtn').onclick=logout;
+
+// Tự đăng xuất khi lâu không dùng (bảo vệ dữ liệu nếu mất điện thoại)
+const IDLE_H=24;
+let lastTouch=0;
+const touch=()=>{if(sess&&apiUrl&&Date.now()-lastTouch>60000){lastTouch=Date.now();ls.set('qlhs2-last',lastTouch)}};
+function idleOut(){const t=ls.get('qlhs2-last');if(sess&&apiUrl&&t&&Date.now()-t>IDLE_H*36e5){logout();$('loginErr').textContent='Đã tự đăng xuất do không dùng quá '+IDLE_H+' giờ. Hãy đăng nhập lại.';return true}return false}
+['click','keydown','touchstart'].forEach(ev=>document.addEventListener(ev,touch,{passive:true}));
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)idleOut()});
 
 let timer=null;
 async function start(){
+  if(idleOut())return;
+  lastTouch=0;touch();
   filter=sess.user.role==='C'?'all':'todo';q='';ft='';fg='';$('q').value='';
   $('loginView').hidden=true;$('appView').hidden=false;
   const u=sess.user;
@@ -519,7 +553,7 @@ async function start(){
   const had=loadCache();
   render();
   try{await call('list');render()}catch(e){toast(had?'Đang hiện dữ liệu lưu lần trước. '+e.message:e.message)}
-  clearInterval(timer);if(apiUrl)timer=setInterval(()=>{if(!dlg.open)call('list').then(render).catch(()=>{})},60000);
+  clearInterval(timer);if(apiUrl)timer=setInterval(()=>{if(idleOut())return;if(!dlg.open)call('list').then(render).catch(()=>{})},60000);
 }
 $('refreshBtn').onclick=()=>call('list').then(()=>{render();toast('Đã cập nhật')}).catch(e=>toast(e.message));
 
@@ -561,7 +595,7 @@ function dueText(c){
   return (d<0?`Trễ ${-d} ngày`:d===0?'Hạn hôm nay':`Còn ${d} ngày`)+' · '+vn(c.due);
 }
 function card(c){
-  const st=STATUS[c.status]||{label:c.status,stage:0,cls:'done'};
+  const st=STATUS[c.status]||{label:esc(c.status),stage:0,cls:'done'};
   return `<button class="case ${mine(c)?'mine':''}" data-id="${esc(c.id)}"><div class="r1"><div><h3>${esc(c.name)}</h3><div class="meta">${esc(c.code)} · ${esc(gOf(c))} · ${esc(c.type)}</div></div><span class="pill p-${c.deleted?'late':late(c)?'late':st.cls}">${c.deleted?'Đã xóa · ':late(c)?'Quá hạn · ':''}${st.label}</span></div>
   <div class="track">${STAGES.map((s,i)=>`<i class="${i<st.stage?'d':''}"></i>`).join('')}</div>
   <div class="tl">${STAGES.map(s=>`<span>${s}</span>`).join('')}</div>
@@ -590,7 +624,8 @@ function sure(btn,key,label){if(armed===key){armed=null;return true}armed=key;bt
 
 function detail(id){
   const c=cases.find(x=>x.id===id);if(!c)return close();
-  const st=STATUS[c.status];const role=sess.user.role;
+  const st=STATUS[c.status]||{label:esc(c.status),stage:0,cls:'done',owner:''};const role=sess.user.role;
+  const lateMust=role!=='C'&&needLateNote(c,now());
   const acts=Object.keys(FLOW).filter(k=>canDo(role,k,c));
   const done=c.status==='DA_TRA';
   open(head(esc(c.name),esc(c.code)+' · '+esc(gOf(c))+' · '+esc(c.type))+`<div class="db">
@@ -608,11 +643,12 @@ function detail(id){
     <textarea id="note" placeholder="Ghi chú khi khôi phục (không bắt buộc)" aria-label="Ghi chú"></textarea>
     <div class="row"><button class="b1" data-a="restore">Khôi phục hồ sơ</button></div></div>`:''):`<div class="acts">
     <h3>${acts.length?'Thao tác của bạn':done?'Hồ sơ đã hoàn tất':'Đang chờ bộ phận '+(st.owner==='A'?'tiếp nhận (A)':'xử lý (B)')}</h3>
-    <textarea id="note" placeholder="Nội dung / lý do (bắt buộc khi yêu cầu bổ sung, từ chối hoặc xóa hồ sơ)" aria-label="Nội dung"></textarea>
+    ${lateMust&&acts.length?`<p class="err" style="margin:0">Hồ sơ đã quá hạn: bắt buộc ghi lý do trễ hạn trước khi chuyển bước.</p>`:''}
+    <textarea id="note" placeholder="${lateMust?'Lý do trễ hạn (bắt buộc)':'Nội dung / lý do (bắt buộc khi yêu cầu bổ sung, từ chối hoặc xóa hồ sơ)'}" aria-label="Nội dung"></textarea>
     <div class="row">${acts.map(k=>`<button class="${FLOW[k].danger?'b3':FLOW[k].main?'b1':'b2'}" data-a="act" data-k="${k}">${FLOW[k].label}</button>`).join('')}<button class="b2" data-a="act" data-k="ghichu">Thêm ghi chú</button></div>
    </div>
    <div class="row">${!done||role==='B'?'<button class="b2" data-a="edit">Sửa thông tin</button>':''}${role==='B'?'<button class="b3" data-a="del">Xóa hồ sơ</button>':''}</div>`}
-   <div><h3 style="font-size:17px;margin-bottom:8px">Lịch sử luân chuyển</h3><div class="log">${c.log.slice().reverse().map(x=>`<div><time>${esc(x.at)} · ${esc(x.by)}</time>${esc(x.text)}</div>`).join('')}</div></div>
+   <div><h3 style="font-size:17px;margin-bottom:8px">Lịch sử luân chuyển</h3><div class="log">${c.log.slice().reverse().map(x=>`<div${x.late?' style="border-left-color:var(--warn)"':''}><time>${esc(x.at)} · ${esc(x.by)}</time>${esc(x.text)}</div>`).join('')}</div></div>
   </div>`);
   dlg.dataset.id=id;
 }
@@ -628,9 +664,9 @@ function form(id){
    <label>Thủ tục *<select name="type" ${c?'disabled':''}></select></label>
    <label>Họ tên người nộp *<input name="name" required value="${esc(c&&c.name)}" autocomplete="off"></label>
    <label>Số điện thoại<input name="phone" type="tel" inputmode="tel" value="${esc(c&&c.phone)}"></label>
-   <div class="row"><label>Ngày tiếp nhận *<input name="received" type="date" required value="${c?c.received:today()}"></label><label>Hạn trả kết quả<input name="due" type="date" value="${c?c.due:addDays(today(),t0.days)}"></label></div>
+   <div class="row"><label>Ngày tiếp nhận *<input name="received" type="date" required value="${esc(c?c.received:today())}" ${c?'disabled':`min="${addDays(today(),-3)}" max="${today()}"`}></label><label>Hạn trả kết quả<input name="due" type="date" value="${esc(c?c.due:addDays(today(),t0.days))}" disabled></label></div>
    <div class="feeBox" id="feeBox"></div>
-   <p class="hint" style="margin:0">${c?'Không đổi được thủ tục sau khi tạo.':'Hạn trả tự tính theo số ngày của thủ tục; có thể sửa.'}</p>
+   <p class="hint" style="margin:0">${c?'Không đổi được thủ tục, ngày tiếp nhận và hạn trả sau khi tạo.':'Hạn trả tự tính theo số ngày của thủ tục và không sửa được sau khi lưu. Ngày tiếp nhận lùi tối đa 3 ngày.'}</p>
    <label>Ghi chú<textarea name="note">${esc(c&&c.note)}</textarea></label>
    <div class="err" id="fErr"></div>
    <button class="b1" type="submit">${c?'Lưu thay đổi':'Tiếp nhận & chuyển xử lý'}</button>
@@ -661,7 +697,7 @@ function settings(){
    <div class="type">
     <label>Tên đăng nhập<input id="pU" value="${esc(sess.user.username)}" autocapitalize="none" autocomplete="username"></label>
     <label>Họ và tên<input id="pN" value="${esc(sess.user.name)}"></label>
-    <label>Mật khẩu mới (để trống nếu không đổi)<input id="pNew" type="password" autocomplete="new-password"></label>
+    <label>Mật khẩu mới (để trống nếu không đổi, ít nhất 8 ký tự)<input id="pNew" type="password" autocomplete="new-password" minlength="8"></label>
     <label>Mật khẩu hiện tại * (bắt buộc để xác nhận)<input id="pOld" type="password" autocomplete="current-password"></label>
     <p class="hint" style="margin:0">Đổi họ tên thì tên trong các hồ sơ cũ cũng đổi theo. Đổi mật khẩu thì các máy khác đang đăng nhập tài khoản này sẽ bị đăng xuất.</p>
     <button class="b1" data-a="profile">Lưu thay đổi tài khoản</button>
@@ -671,7 +707,7 @@ function settings(){
    <p class="hint" style="margin:0">Mất điện thoại hoặc nghi lộ mật khẩu: bấm để đăng xuất tất cả tài khoản trên mọi máy (trừ máy này). Nhập sai mật khẩu ${5} lần sẽ bị khóa đăng nhập 15 phút.</p>
    <button class="b3" data-a="logoutAll">Đăng xuất mọi thiết bị</button>`:''}
    ${role!=='A'?`<h3 style="font-size:17px;margin-top:6px">Nhật ký</h3>
-   <p class="hint" style="margin:0">Đăng nhập, nhập sai mật khẩu, xóa và khôi phục hồ sơ${role==='B'?' của các tài khoản A, B':' của tất cả tài khoản'}.</p>
+   <p class="hint" style="margin:0">Đăng nhập, nhập sai mật khẩu, xóa và khôi phục hồ sơ, sửa tài khoản, sửa thủ tục và giá${role==='B'?' của các tài khoản A, B':' của tất cả tài khoản'}.</p>
    <button class="b2" data-a="loginLog">Xem nhật ký</button>
    <div id="logBox" class="log"></div>`:''}
    <div class="err" id="sErr"></div>
@@ -731,7 +767,7 @@ function userForm(un){
    <label>Tên đăng nhập *<input name="username" required value="${esc(u&&u.username)}" ${u?'readonly':''} autocapitalize="none"></label>
    <label>Họ tên hiển thị<input name="name" value="${esc(u&&u.name)}"></label>
    <label>Quyền<select name="role"><option value="A" ${u&&u.role==='A'?'selected':''}>A – Tiếp nhận &amp; trả kết quả</option><option value="B" ${u&&u.role==='B'?'selected':''}>B – Toàn quyền</option></select></label>
-   <label>${u?'Mật khẩu mới (để trống nếu không đổi)':'Mật khẩu *'}<input name="password" type="password" ${u?'':'required'}></label>
+   <label>${u?'Mật khẩu mới (để trống nếu không đổi, ít nhất 8 ký tự)':'Mật khẩu * (ít nhất 8 ký tự)'}<input name="password" type="password" minlength="8" autocomplete="new-password" ${u?'':'required'}></label>
    ${u?`<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="active" style="width:22px;min-height:22px" ${u.active?'checked':''}> Đang hoạt động (bỏ chọn để khóa)</label>`:''}
    <div class="err" id="uErr"></div><button class="b1" type="submit">Lưu tài khoản</button></form>`);
   $('uf').onsubmit=async e=>{e.preventDefault();const f=e.target;
@@ -766,7 +802,8 @@ function optimistic(id,apply,action,data,msg,reopen){
   const c=cases.find(x=>x.id===id);
   render();if(reopen&&dlg.open)detail(id);toast(msg(c));
   call(action,data).then(()=>{render();if(dlg.open&&dlg.dataset.id===id)detail(id)})
-    .catch(err=>{cases=JSON.parse(snap);render();if(dlg.open&&dlg.dataset.id===id)detail(id);toast('Chưa lưu được, đã hoàn lại: '+err.message)});
+    .catch(err=>{cases=JSON.parse(snap);render();if(dlg.open&&dlg.dataset.id===id)detail(id);toast('Chưa lưu được, đã hoàn lại: '+err.message);
+      if(apiUrl&&sess){since=0;call('list').then(()=>{render();if(dlg.open&&dlg.dataset.id===id)detail(id)}).catch(()=>{})}}); // tải lại toàn bộ để khớp với máy chủ
 }
 async function searchArchive(){
   const kw=q.trim();if(kw.length<2)return;
@@ -802,17 +839,19 @@ dlg.addEventListener('click',async e=>{
       dlg.querySelectorAll('.grp').forEach(el=>{const g=el.querySelector('.gName').value.trim();if(!g)return;
         el.querySelector('.gList').value.split('\n').map(l=>l.split('|')).filter(p=>p[0].trim()).forEach(p=>{const n=p[0].trim();if(seen[n])throw new Error('Thủ tục "'+n+'" bị trùng tên');seen[n]=1;const num=x=>Math.max(0,parseFloat(String(x||'').replace(',','.'))||0);t.push({group:g,name:n,days:Math.max(0,parseInt(p[1],10)||0),fee:num(p[2]),cost:num(p[3])})})});
       if(!t.length)throw new Error('Cần ít nhất 1 thủ tục');await call('saveTypes',{types:t});toast('Đã lưu '+t.length+' thủ tục');settings();return}
-    if(a==='profile'){const o=$('pOld').value;if(!o)throw new Error('Nhập mật khẩu hiện tại để xác nhận');
+    if(a==='profile'){const o=$('pOld').value;if(!o)throw new Error('Nhập mật khẩu hiện tại để xác nhận');if($('pNew').value&&$('pNew').value.length<8)throw new Error('Mật khẩu mới cần ít nhất 8 ký tự');
       const r=await call('updateProfile',{username:$('pU').value.trim(),name:$('pN').value.trim(),password:$('pNew').value,old:o});
       sess.user=r.user;ls.set('qlhs2-sess',sess);$('who').textContent=`${r.user.name} · Tài khoản ${r.user.role} (${ROLE_NAME[r.user.role]})`;toast('Đã lưu thay đổi tài khoản');settings();return}
-    if(a==='pass'){const o=$('pOld').value,n=$('pNew').value;if(n.length<4)throw new Error('Mật khẩu mới cần ít nhất 4 ký tự');await call('changePass',{old:o,password:n});$('pOld').value=$('pNew').value='';toast('Đã đổi mật khẩu');return}
     if(a==='csv'){const h=['Mã','Họ tên','SĐT','Nhóm','Thủ tục','Ngày nhận','Hạn trả','Trạng thái','Kết quả','Người tiếp nhận','Người xử lý','Ghi chú'];
-      const r=cases.map(c=>[c.code,c.name,c.phone,gOf(c),c.type,vn(c.received),vn(c.due),STATUS[c.status].label+(late(c)?' (quá hạn)':''),c.result,c.createdBy,c.assignee,c.note]);
-      copy([h,...r].map(x=>x.map(v=>String(v??'').replace(/[\t\n]/g,' ')).join('\t')).join('\n'),'Đã sao chép, dán vào Excel');return}
+      const r=live().map(c=>[c.code,c.name,c.phone,gOf(c),c.type,vnRaw(c.received),vnRaw(c.due),(STATUS[c.status]||{label:c.status}).label+(late(c)?' (quá hạn)':''),c.result,c.createdBy,c.assignee,c.note]); // không gồm hồ sơ đã xóa
+      const cell=v=>{v=String(v??'').replace(/[\t\r\n]/g,' ');return /^[=+\-@]/.test(v)?"'"+v:v}; // chặn Excel hiểu thành công thức
+      copy([h,...r].map(x=>x.map(cell).join('\t')).join('\n'),'Đã sao chép '+r.length+' hồ sơ, dán vào Excel');return}
   }catch(err){b.disabled=false;const el=$('sErr')||null;if(el)el.textContent=err.message;toast(err.message)}
 });
 
 if(sess){start()}else{showLogin()}
+// Mở được app khi mất mạng (hiện dữ liệu lưu lần trước); luôn ưu tiên bản mới nhất khi có mạng
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 </script>
 </body>
