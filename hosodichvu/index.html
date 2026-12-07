@@ -431,6 +431,7 @@ function demo(action,d){
       if(u){if(un===me.username&&(d.role!=='B'||d.active===false))throw new Error('Không thể tự hạ quyền hoặc khóa chính mình');Object.assign(u,{name:str(d.name)||u.name,role:d.role,active:d.active!==false});if(d.password)u.pass=d.password}
       else{if(!d.password)throw new Error('Tài khoản mới cần mật khẩu');s.users.push({username:un,name:str(d.name)||un,role:d.role,pass:d.password,active:true})}break}
     case 'logout':case 'logoutAll':break;
+    case 'archive':res.archive=[];break;
     case 'loginLog':if(me.role==='A')throw new Error('Không có quyền xem nhật ký');res.log=(s.log||[]).filter(x=>me.role==='C'||x.role!=='C').slice().reverse();if(!res.log.length)res.log=[{time:now(),username:me.username,result:'Chưa có thao tác xóa/khôi phục',note:'(chế độ dùng thử)'}];break;
     case 'changePass':{const u=s.users.find(x=>x.username===me.username);if(u.pass!==d.old)throw new Error('Mật khẩu cũ không đúng');u.pass=d.password;break}
     case 'updateProfile':{const u=s.users.find(x=>x.username===me.username);if(u.pass!==d.old)throw new Error('Mật khẩu hiện tại không đúng');
@@ -450,6 +451,13 @@ function demo(action,d){
   return res;
 }
 
+// ---------- Lưu tạm trên máy (mở app hiện dữ liệu ngay) ----------
+let since=0;
+const cacheKey=()=>sess&&sess.user?'qlhs2-cache-'+sess.user.username:'';
+function saveCache(){if(apiUrl&&cacheKey())ls.set(cacheKey(),{cases,types,users,since,at:Date.now()})}
+function loadCache(){const c=cacheKey()&&ls.get(cacheKey());if(c&&c.cases){cases=c.cases;types=c.types||[];users=c.users||[];since=c.since||0;return true}return false}
+function clearCache(){try{Object.keys(localStorage).filter(k=>k.indexOf('qlhs2-cache-')===0).forEach(k=>localStorage.removeItem(k))}catch(e){}}
+
 // ---------- Gọi máy chủ ----------
 async function call(action,data={}){
   $('busy').hidden=false;
@@ -457,11 +465,21 @@ async function call(action,data={}){
     let r;
     if(!apiUrl){r=JSON.parse(JSON.stringify(demo(action,data)))}
     else{
-      const resp=await fetch(apiUrl,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({action,token:sess&&sess.token},data))});
+      const body=Object.assign({action,token:sess&&sess.token},action==='login'?{}:{since:since||0},data);
+      const resp=await fetch(apiUrl,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body)});
       r=await resp.json();
       if(!r.ok){if(r.auth){logout(true)}throw new Error(r.error||'Lỗi máy chủ')}
     }
-    if(r.cases){cases=r.cases;types=r.types||types;users=r.users||users}
+    if(r.cases){
+      if(r.delta&&r.ids){ // chỉ nhận phần thay đổi: ghép vào danh sách đang có
+        const by={};cases.forEach(c=>by[c.id]=c);r.cases.forEach(c=>by[c.id]=c);
+        const miss=r.ids.some(id=>!by[id]);
+        cases=r.ids.map(id=>by[id]).filter(Boolean);
+        if(miss)since=0; // thiếu dữ liệu: lần sau tải lại toàn bộ
+        else if(r.now)since=r.now;
+      }else{cases=r.cases;if(r.now)since=r.now}
+      types=r.types||types;users=r.users||users;saveCache();
+    }
     return r;
   }catch(e){
     if(e instanceof TypeError||e.name==='SyntaxError')throw new Error('Không kết nối được máy chủ. Kiểm tra mạng hoặc địa chỉ máy chủ.');
@@ -486,7 +504,7 @@ async function doLogin(username,password){
 }
 $('loginForm').onsubmit=e=>{e.preventDefault();const f=e.target;doLogin(f.username.value.trim(),f.password.value)};
 document.querySelectorAll('[data-demo]').forEach(b=>b.onclick=()=>doLogin(b.dataset.demo,'123'));
-function logout(expired){if(expired!==true&&sess&&apiUrl){const t=sess.token;fetch(apiUrl,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'logout',token:t})}).catch(()=>{})}clearInterval(timer);sess=null;ls.del('qlhs2-sess');cases=[];showLogin();if(expired===true)$('loginErr').textContent='Phiên đăng nhập hết hạn, hãy đăng nhập lại.'}
+function logout(expired){if(expired!==true&&sess&&apiUrl){const t=sess.token;fetch(apiUrl,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'logout',token:t})}).catch(()=>{})}clearInterval(timer);clearCache();since=0;sess=null;ls.del('qlhs2-sess');cases=[];types=[];users=[];showLogin();if(expired===true)$('loginErr').textContent='Phiên đăng nhập hết hạn, hãy đăng nhập lại.'}
 $('outBtn').onclick=logout;
 
 let timer=null;
@@ -497,8 +515,10 @@ async function start(){
   $('who').textContent=`${u.name} · Tài khoản ${u.role} (${ROLE_NAME[u.role]})`;
   $('modeLine').textContent=apiUrl?'':'Chế độ dùng thử: dữ liệu chỉ lưu trên máy này';
   $('modeLine').hidden=!!apiUrl;
+  cases=[];types=[];users=[];since=0;
+  const had=loadCache();
   render();
-  try{await call('list');render()}catch(e){toast(e.message)}
+  try{await call('list');render()}catch(e){toast(had?'Đang hiện dữ liệu lưu lần trước. '+e.message:e.message)}
   clearInterval(timer);if(apiUrl)timer=setInterval(()=>{if(!dlg.open)call('list').then(render).catch(()=>{})},60000);
 }
 $('refreshBtn').onclick=()=>call('list').then(()=>{render();toast('Đã cập nhật')}).catch(e=>toast(e.message));
@@ -532,7 +552,8 @@ function render(){
     if(ft&&c.type!==ft)return false;
     return !qq||[c.code,c.name,c.phone,c.createdBy,c.assignee].join(' ').toLowerCase().includes(qq);
   }).sort((a,b)=>(late(b)-late(a))||(a.status==='DA_TRA')-(b.status==='DA_TRA')||String(a.due||'9').localeCompare(String(b.due||'9')));
-  $('list').innerHTML=rows.length?rows.map(card).join(''):`<div class="empty">${filter==='todo'?'Không có hồ sơ nào đang chờ bạn. Tốt lắm!':'Không có hồ sơ nào khớp.'}</div>`;
+  $('list').innerHTML=(rows.length?rows.map(card).join(''):`<div class="empty">${filter==='todo'?'Không có hồ sơ nào đang chờ bạn. Tốt lắm!':'Không có hồ sơ nào khớp.'}</div>`)
+    +(apiUrl&&q.trim().length>=2?`<button class="b2" id="arcBtn">Tìm "${esc(q.trim())}" trong hồ sơ lưu trữ (đã trả quá 1 năm)</button>`:'');
 }
 function dueText(c){
   if(c.status==='DA_TRA')return c.result==='Từ chối'?'Đã trả (từ chối)':'Đã trả kết quả';
@@ -548,7 +569,7 @@ function card(c){
 }
 $('chips').onclick=e=>{const b=e.target.closest('[data-f]');if(b){filter=b.dataset.f;render()}};
 $('todo').onclick=()=>{filter='todo';render()};
-$('list').onclick=e=>{const b=e.target.closest('.case');if(b)detail(b.dataset.id)};
+$('list').onclick=e=>{if(e.target.closest('#arcBtn')){searchArchive().catch(err=>toast(err.message));return}const b=e.target.closest('.case');if(b)detail(b.dataset.id)};
 $('q').oninput=e=>{q=e.target.value;if(q&&filter==='todo')filter='all';render()};
 $('ft').onchange=e=>{ft=e.target.value;render()};
 $('fg').onchange=e=>{fg=e.target.value;ft='';render()};
@@ -738,6 +759,25 @@ function copy(text,msg){
   if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(text).then(ok,fb);else fb();
 }
 
+// Cập nhật lạc quan: giao diện đổi ngay theo đúng quy tắc, máy chủ xác nhận ngầm; lỗi thì hoàn lại
+function optimistic(id,apply,action,data,msg,reopen){
+  const snap=JSON.stringify(cases);
+  apply();                                  // ném lỗi nếu sai quy tắc → không đổi gì
+  const c=cases.find(x=>x.id===id);
+  render();if(reopen&&dlg.open)detail(id);toast(msg(c));
+  call(action,data).then(()=>{render();if(dlg.open&&dlg.dataset.id===id)detail(id)})
+    .catch(err=>{cases=JSON.parse(snap);render();if(dlg.open&&dlg.dataset.id===id)detail(id);toast('Chưa lưu được, đã hoàn lại: '+err.message)});
+}
+async function searchArchive(){
+  const kw=q.trim();if(kw.length<2)return;
+  const r=await call('archive',{q:kw});const L=r.archive||[];
+  open(head('Hồ sơ lưu trữ','Kết quả cho "'+esc(kw)+'" · hồ sơ đã trả quá 1 năm')+`<div class="db">${L.length?L.slice().reverse().map(c=>`<div class="acts">
+    <h3>${esc(c.name)}</h3><div class="hint">${esc(c.code)} · ${esc(c.group||'')} · ${esc(c.type)}</div>
+    <div class="info"><div><span>Ngày tiếp nhận</span>${vn(c.received)}</div><div><span>Ngày trả</span>${vn(c.doneDate)||'—'}</div>
+    <div><span>Kết quả</span>${esc(c.result)||'—'}</div><div><span>Số điện thoại</span>${esc(c.phone)||'—'}</div></div>
+    <details><summary>Lịch sử luân chuyển</summary><div class="log">${(c.log||[]).slice().reverse().map(x=>`<div><time>${esc(x.at)} · ${esc(x.by)}</time>${esc(x.text)}</div>`).join('')}</div></details></div>`).join(''):'<div class="empty">Không có hồ sơ lưu trữ nào khớp.</div>'}</div>`);
+}
+
 dlg.addEventListener('click',async e=>{
   const b=e.target.closest('[data-a]');if(!b)return;
   const a=b.dataset.a,id=dlg.dataset.id;
@@ -746,10 +786,11 @@ dlg.addEventListener('click',async e=>{
     if(a==='back')return detail(id);
     if(a==='settings')return settings();
     if(a==='edit')return form(id);
-    if(a==='act'){const note=($('note')||{}).value||'';b.disabled=true;const r=await call('act',{id,act:b.dataset.k,note});
-      toast(b.dataset.k==='ghichu'?'Đã thêm ghi chú':'Đã chuyển: '+STATUS[r.case.status].label);detail(id);return}
-    if(a==='del'){const note=($('note')||{}).value||'';if(!note.trim())throw new Error('Nhập lý do xóa vào ô Nội dung phía trên');if(sure(b,'del'+id,'Bấm lần nữa để xóa')){await call('delete',{id,note});close();toast('Đã xóa tạm hồ sơ (vẫn khôi phục được)')}return}
-    if(a==='restore'){const note=($('note')||{}).value||'';b.disabled=true;await call('restore',{id,note});toast('Đã khôi phục hồ sơ');detail(id);return}
+    if(a==='act'){const note=($('note')||{}).value||'',k=b.dataset.k;
+      optimistic(id,()=>coreAct(cases,sess.user,{id,act:k,note},now()),'act',{id,act:k,note},
+        c=>k==='ghichu'?'Đã thêm ghi chú':'Đã chuyển: '+STATUS[c.status].label,true);return}
+    if(a==='del'){const note=($('note')||{}).value||'';if(!note.trim())throw new Error('Nhập lý do xóa vào ô Nội dung phía trên');if(sure(b,'del'+id,'Bấm lần nữa để xóa')){close();optimistic(id,()=>coreDelete(cases,sess.user,{id,note},now()),'delete',{id,note},()=>'Đã xóa tạm hồ sơ (vẫn khôi phục được)',false)}return}
+    if(a==='restore'){const note=($('note')||{}).value||'';optimistic(id,()=>coreRestore(cases,sess.user,{id,note},now()),'restore',{id,note},()=>'Đã khôi phục hồ sơ',true);return}
     if(a==='logoutAll'){if(sure(b,'lo','Bấm lần nữa để đăng xuất tất cả')){const r=await call('logoutAll');toast('Đã đăng xuất '+(r.revoked||0)+' phiên trên các máy khác');b.textContent='Đăng xuất mọi thiết bị'}return}
     if(a==='loginLog'){const r=await call('loginLog');$('logBox').innerHTML=(r.log||[]).map(x=>`<div style="${/^Xóa|^Khôi phục/.test(x.result)?'border-left-color:var(--warn)':''}"><time>${esc(x.time)} · ${esc(x.username)}${x.role?' ('+esc(x.role)+')':''}</time>${esc(x.result)}${x.note?' – '+esc(x.note):''}</div>`).join('')||'<div>Chưa có nhật ký.</div>';return}
     if(a==='rpMode'){rpSet(b.dataset.k);return report()}
