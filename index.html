@@ -76,6 +76,8 @@
   .ly-do{margin-top:8px;font-size:13px;background:var(--do-nhat);color:var(--do);border-radius:8px;padding:8px 10px}
   .tom-tat{margin-top:8px;font-size:13px;background:var(--nen);border-radius:8px;padding:8px 10px;white-space:pre-line;color:var(--phu)}
   .tom-tat .tde{font-size:11px;text-transform:uppercase;letter-spacing:.03em;display:block;margin-bottom:2px}
+  .vd-tag{margin-top:8px;font-size:13px;background:#eef1f4;color:var(--phu);border-radius:8px;padding:7px 10px}
+  .cd.vd{opacity:.75}
   .ds-ho{margin-top:6px;background:var(--nen);border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.8}
   .ds-ho .ban-than{font-weight:700}
   .ds-ho small{color:var(--phu)}
@@ -379,7 +381,7 @@ async function timKiem(them){
     $('#tomLoc').innerHTML =
       `Trong phạm vi lọc: tổng <b>${so(s.tong)}</b> · đã tích hợp <b>${so(s.da)}</b> (chưa kiểm tra ${so(s.chuaKT)}) · còn lại <span class="r">${so(s.con)}</span>${s.vande ? ' · có vấn đề ' + so(s.vande) : ''}` +
       ` (Gia Rai ${so(s.giaraiCon)} · Kinh ${so(s.kinhCon)} · Khác ${so(s.khacCon)})` +
-      (s.soHoDoDang !== undefined ? `<br>🏠 <b>${so(s.soHoDoDang)}</b> hộ dở dang. Mỗi hộ hiện 1 người đại diện (ưu tiên người chưa tích hợp), bấm "xem cùng hộ" để xem cả hộ.` : '') +
+      (s.soHoDoDang !== undefined ? `<br>🏠 <b>${so(s.soHoDoDang)}</b> hộ dở dang` + (s.soHoDaVanDong ? `, trong đó <b>${so(s.soHoDaVanDong)}</b> hộ đã vận động (xếp cuối)` : '') + `. Mỗi hộ hiện 1 người đại diện (ưu tiên người đã tích hợp), bấm "xem cùng hộ" để xem cả hộ.` : '') +
       `<br>Đang hiển thị <b>${so(st.items.length)}</b> / ${so(j.total)} người.`;
     veKetQua();
   }catch(err){
@@ -420,12 +422,15 @@ function veThe(it, i){
   ].filter(Boolean).join('<br>');
 
   return `
-  <div class="cd st-${s}" data-i="${i}">
+  <div class="cd st-${s}${st.hoDoDang && it.hoVanDong ? ' vd' : ''}" data-i="${i}">
     <div class="d1">
       <span class="ten-cd">${esc(it.hoTen || '(Không tên)')}</span>
       <span class="nhan-tt">${NHAN_TT[s]}</span>
     </div>
     <div class="tt">${tt}</div>
+    ${st.hoDoDang && laDuyet() ? (it.hoVanDong
+      ? `<div class="vd-tag">📣 Đã vận động: ${esc(it.hoVanDong)} <a href="#" data-act="bovd">bỏ đánh dấu</a></div>`
+      : `<div class="hanh-dong" style="margin-top:6px"><button class="nut nho" data-act="vd">📣 Đã vận động hộ này</button></div>`) : ''}
     ${it.hoN > 1 ? `<div class="tt">🏠 Hộ có <b>${it.hoN}</b> người · đã tích hợp <b>${it.hoDa}</b>/${it.hoN} · <a href="#" data-act="cungho">xem cùng hộ</a></div><div class="ds-ho hidden"></div>` : ''}
     ${s === 'vande' && it.lyDo ? `<div class="ly-do">⚠ Vấn đề: ${esc(it.lyDo)}<br><small>Kiểm tra lại rồi báo tích hợp lại.</small></div>` : ''}
     ${it.tomTat ? `<div class="tom-tat"><span class="tde">Tóm tắt ảnh – chỉ để tham khảo, không thay cho việc xem ảnh</span>${esc(it.tomTat)}</div>` : ''}
@@ -564,6 +569,16 @@ $('#ketQua').addEventListener('click', async e => {
 
   if (act === 'bao'){
     return goi('baoTichHop', {}, `Đã báo tích hợp: ${it.hoTen}`, true);
+  }
+  if (act === 'vd' || act === 'bovd'){
+    e.preventDefault();
+    el.disabled = true;
+    try{
+      await api('vanDong', { row: it.row, key: khoa(it), daVanDong: act === 'vd' });
+      thongBao(act === 'vd' ? `Đã đánh dấu vận động hộ ${it.hoTen}` : 'Đã bỏ đánh dấu vận động');
+      timKiem();
+    }catch(err){ thongBao(err.message, true); el.disabled = false; }
+    return;
   }
   if (act === 'hople') return goi('kiemTra', { hopLe: true }, `Đã xác nhận hợp lệ: ${it.hoTen}`, true);
   if (act === 'vande'){
