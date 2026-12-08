@@ -1039,7 +1039,7 @@ function fileBox(c,role){
   if(!fs.length&&!can&&!must)return '';
   return `<div class="acts"><h3>File kết quả${must?' · bắt buộc với thủ tục này':''}</h3>
    ${fs.length?`<div class="ulist">${fs.map(f=>`<div class="urow"><div><b>${esc(f.name)}</b><div class="hint">${kb(f.size)}${f.by?' · '+esc(f.by):''}${f.at?' · '+esc(f.at):''}</div></div>
-    <div class="row" style="flex:0 0 auto"><button class="b1" data-a="viewFile" data-f="${esc(f.fid)}">Xem / In</button><button class="b2" data-a="dlFile" data-f="${esc(f.fid)}">Tải về</button>${can?`<button class="b3" data-a="delFile" data-f="${esc(f.fid)}">Bỏ</button>`:''}</div></div>`).join('')}</div>`
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="b1" data-a="viewFile" data-f="${esc(f.fid)}">Xem / In</button><button class="b2" data-a="dlFile" data-f="${esc(f.fid)}">Tải về</button>${can?`<button class="b3" data-a="delFile" data-f="${esc(f.fid)}">Bỏ</button>`:''}</div></div>`).join('')}</div>`
    :`<p class="hint" style="margin:0">${must?'Thủ tục này bắt buộc đính kèm file kết quả trước khi bàn giao cho bộ phận trả.':'Chưa có file đính kèm.'}</p>`}
    ${can?`<label>Thêm file PDF hoặc ảnh (tối đa ${TEP_TOI_DA} file mỗi hồ sơ, mỗi file ${TEP_MB} MB)<input type="file" id="fup" accept="application/pdf,image/jpeg,image/png" multiple></label>
    <div class="row"><button class="b1" data-a="upload">Đính kèm file</button></div>
@@ -1063,6 +1063,7 @@ function detail(id){
     ${c.deleted?`<div style="grid-column:1/-1;color:var(--warn)"><span>Đã xóa</span>${esc(c.deletedAt)} · ${esc(c.deletedBy)} · Lý do: ${esc(c.deleteReason)}</div>`:''}
     ${c.note?`<div style="grid-column:1/-1"><span>Ghi chú</span>${esc(c.note)}</div>`:''}
    </div>
+   ${fileBox(c,role)}
    ${role==='C'&&!acts.length?`<div class="acts"><h3>Tài khoản giám sát: chỉ xem, trừ việc đính kèm file và bàn giao kết quả</h3></div>`:c.deleted?(role==='B'?`<div class="acts"><h3>Hồ sơ đã bị xóa</h3>
     <textarea id="note" placeholder="Ghi chú khi khôi phục (không bắt buộc)" aria-label="Ghi chú"></textarea>
     <div class="row"><button class="b1" data-a="restore">Khôi phục hồ sơ</button></div></div>`:''):`<div class="acts">
@@ -1072,7 +1073,6 @@ function detail(id){
     <div class="row">${acts.map(k=>`<button class="${FLOW[k].danger?'b3':FLOW[k].main?'b1':'b2'}" data-a="act" data-k="${k}">${FLOW[k].label}</button>`).join('')}${role!=='C'?`<button class="b2" data-a="act" data-k="ghichu">Thêm ghi chú</button>`:''}</div>
    </div>
    <div class="row">${role!=='C'&&(!done||role==='B')?'<button class="b2" data-a="edit">Sửa thông tin</button>':''}${role==='B'?'<button class="b3" data-a="del">Xóa hồ sơ</button>':''}</div>`}
-   ${fileBox(c,role)}
    <div><h3 style="font-size:17px;margin-bottom:8px">Lịch sử luân chuyển</h3><div class="log">${c.log.slice().reverse().map(x=>`<div${x.late?' style="border-left-color:var(--warn)"':''}><time>${esc(x.at)} · ${esc(x.by)}</time>${esc(x.text)}</div>`).join('')}</div></div>
   </div>`);
   dlg.dataset.id=id;
@@ -1253,7 +1253,7 @@ function preScreen(){
      <span>${esc(p.group||'')} · ${esc(p.type)}${p.caseCode?' · '+esc(p.caseCode):''}</span>
      <span>Nhận ${money(p.got)} · thực chi ${money(p.spend)} · phí ${money(p.fee)} → doanh thu B <b class="ok">${money(revB(p))}</b></span></div>
      <span class="pill p-${st.cls}">${st.label}</span></button>`};
-  open(head('Hồ sơ thiếu','Hồ sơ chưa đủ giấy tờ do bộ phận xử lý (B) nhận và tự bổ sung')+`<div class="db">
+  openDlg(head('Hồ sơ thiếu','Hồ sơ chưa đủ giấy tờ do bộ phận xử lý (B) nhận và tự bổ sung')+`<div class="db">
    ${role==='B'?`<button class="b1" data-a="preNew">+ Nhận hồ sơ thiếu</button>`:''}
    <div class="chips" style="margin:0;padding:0">${K.map(([k,l])=>`<button class="chip ${pfil===k?'on':''}" data-pf="${k}">${l}<b>${cnt[k]||0}</b></button>`).join('')}</div>
    <div class="kpi"><div><span>Đã thành hồ sơ</span><b>${S.n}</b></div><div><span>Tiền nhận của dân</span><b>${money(S.got)}</b></div>
@@ -1268,7 +1268,7 @@ function preDetail(id){
   const p=preOf(id);if(!p)return preScreen();
   const role=sess.user.role,st=PRE_STATUS[p.status]||{label:p.status,cls:'done'};
   const acts=Object.keys(PRE_FLOW).filter(k=>canPre(role,k,p));
-  open(head(esc(p.name),esc(p.group||'')+' · '+esc(p.type),'Quay lại','preList')+`<div class="db">
+  openDlg(head(esc(p.name),esc(p.group||'')+' · '+esc(p.type),'Quay lại','preList')+`<div class="db">
    <div><span class="pill p-${st.cls}">${st.label}</span>${p.caseCode?` <span class="pill p-done">Mã hồ sơ: ${esc(p.caseCode)}</span>`:''}</div>
    <div class="info">
     <div><span>Số điện thoại</span>${esc(p.phone)||'—'}</div><div><span>Người nhận</span>${esc(p.createdBy)}</div>
@@ -1287,7 +1287,7 @@ function preDetail(id){
 }
 function preForm(id){
   const p=id?preOf(id):null;
-  open(head(p?'Sửa hồ sơ thiếu':'Nhận hồ sơ thiếu',p?'Mọi thay đổi số tiền đều ghi vào lịch sử':'Hồ sơ chưa đủ giấy tờ, B nhận và tự đi bổ sung','Quay lại',p?'preBack':'preList')+`
+  openDlg(head(p?'Sửa hồ sơ thiếu':'Nhận hồ sơ thiếu',p?'Mọi thay đổi số tiền đều ghi vào lịch sử':'Hồ sơ chưa đủ giấy tờ, B nhận và tự đi bổ sung','Quay lại',p?'preBack':'preList')+`
   <form class="db" id="pf">
    <label>Nhóm thủ tục *<select name="group" ${p?'disabled':''}>${groupsOf().map(g=>`<option ${p&&p.group===g?'selected':''}>${esc(g)}</option>`).join('')}</select></label>
    <label>Loại hồ sơ *<select name="type" ${p?'disabled':''}></select></label>
@@ -1414,10 +1414,21 @@ dlg.addEventListener('click',async e=>{
     if(a==='viewFile'){const w=window.open('','_blank'); // mở cửa sổ ngay khi người dùng bấm, nếu chờ tải xong mới mở sẽ bị chặn
       if(!w)throw new Error('Trình duyệt đang chặn mở cửa sổ mới. Hãy bấm "Tải về" rồi mở file để in.');
       w.document.write('<!doctype html><meta charset="utf-8"><title>Đang mở file…</title><p style="font:16px system-ui,sans-serif;padding:24px">Đang tải file…</p>');
-      try{const f=await fileBlob(id,b.dataset.f);
-        if(f.mime==='application/pdf')w.location=f.url;
-        else{w.document.open();w.document.write('<!doctype html><meta charset="utf-8"><title>'+esc(f.name)+'</title><style>body{margin:0;background:#fff}img{width:100%}@media print{@page{margin:8mm}}</style><img src="'+f.url+'" onload="window.focus();window.print()">');w.document.close()}
-        setTimeout(()=>URL.revokeObjectURL(f.url),3e5);
+      try{const f=await fileBlob(id,b.dataset.f),pdf=f.mime==='application/pdf';
+        w.document.open();
+        w.document.write('<!doctype html><meta charset="utf-8"><title>'+esc(f.name)+'</title>'
+          +'<style>body{margin:0;background:#fff;font:15px system-ui,-apple-system,sans-serif}'
+          +'.bar{display:flex;gap:10px;align-items:center;padding:8px 12px;background:#0b4f9c;color:#fff}'
+          +'.bar b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
+          +'.bar button,.bar a{font:inherit;padding:6px 14px;border-radius:8px;border:0;background:#fff;color:#0b4f9c;text-decoration:none;cursor:pointer}'
+          +'iframe{border:0;width:100%;height:calc(100vh - 49px);display:block}img{width:100%}'
+          +'@media print{.bar{display:none}@page{margin:8mm}}</style>'
+          +'<div class="bar"><button onclick="inFile()">In</button><a download="'+esc(f.name)+'" href="'+f.url+'">Tải về</a><b>'+esc(f.name)+'</b></div>'
+          +(pdf?'<iframe src="'+f.url+'"></iframe>':'<img src="'+f.url+'">')
+          +'<scr'+'ipt>function inFile(){try{var i=document.querySelector("iframe");if(i&&i.contentWindow){i.contentWindow.focus();i.contentWindow.print();return}}catch(e){}window.focus();window.print()}'
+          +(pdf?'':'window.addEventListener("load",function(){window.focus();window.print()});')+'</scr'+'ipt>');
+        w.document.close();
+        setTimeout(()=>URL.revokeObjectURL(f.url),9e5);
       }catch(e){try{w.close()}catch(x){}throw e}
       return}
     if(a==='dlFile'){const f=await fileBlob(id,b.dataset.f),el=document.createElement('a');
