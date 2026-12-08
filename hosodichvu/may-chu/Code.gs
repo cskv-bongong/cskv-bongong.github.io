@@ -8,6 +8,8 @@
  *  4. Triển khai → Tùy chọn triển khai mới → Loại: Ứng dụng web
  *     Thực thi với tư cách: Tôi · Người có quyền truy cập: Bất kỳ ai → Triển khai.
  *  5. Sao chép địa chỉ .../exec, dán vào app (Cài đặt máy chủ).
+ *  LƯU Ý khi cập nhật bản có đính kèm file: bản này cần thêm quyền Google Drive.
+ *  Sau khi dán code mới, chọn hàm "caiDat" → bấm Chạy → cấp quyền Drive, rồi mới Triển khai bản mới.
  */
 var SHEET_ID = '';   // mã Google Sheet; để trống nếu dán script từ menu Tiện ích của Sheet
 var TEN_QUAN_TRI = 'quantri';
@@ -21,6 +23,7 @@ var PHIEN_NGAY = 30; // số ngày giữ đăng nhập
 var LUU_TRU_NGAY = 365; // hồ sơ đã trả quá số ngày này tự chuyển sang trang LuuTru
 var LUI_NGAY_TOI_DA = 3; // ngày tiếp nhận được lùi tối đa bao nhiêu ngày so với hôm nay
 var MK_TOI_THIEU = 8; // độ dài mật khẩu tối thiểu
+var DRIVE_THU_MUC = 'Hồ sơ dịch vụ'; // thư mục trên Google Drive chứa file kết quả đính kèm
 var HASH_VONG = 5000; // số vòng băm mật khẩu
 
 // ===== LÕI QUY TRÌNH (dùng chung cho app và máy chủ Apps Script) =====
@@ -146,12 +149,60 @@ function findCase(cases, id) {
 function noC(me) { if (me.role === 'C') throw new Error('Tài khoản giám sát chỉ được xem, không xử lý hồ sơ'); }
 function canDo(role, act, c) {
   var f = FLOW[act];
-  return !!f && !c.deleted && role !== 'C' && f.from.indexOf(c.status) >= 0 && (role === 'B' || f.roles.indexOf(role) >= 0);
+  if (!f || c.deleted) return false;
+  // Tài khoản giám sát chỉ được làm thay bộ phận xử lý đúng một bước: bàn giao kết quả (kèm file)
+  if (role === 'C') return act === 'xong' && f.from.indexOf(c.status) >= 0;
+  return f.from.indexOf(c.status) >= 0 && (role === 'B' || f.roles.indexOf(role) >= 0);
+}
+var C_LAM_DUOC = 'Tài khoản giám sát chỉ được đính kèm file và bàn giao kết quả, không làm bước khác';
+// ----- File kết quả đính kèm (PDF hoặc ảnh), lưu trên Google Drive -----
+var TEP_TOI_DA = 3;   // số file tối đa mỗi hồ sơ
+var TEP_MB = 5;       // dung lượng tối đa mỗi file
+var TEP_LOAI = {'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png'};
+// Thủ tục này có bắt buộc đính kèm file kết quả không (đánh dấu trong Cài đặt → Nhóm thủ tục)
+function needAttach(c, types) {
+  for (var i = 0; i < (types || []).length; i++) if (types[i].name === c.type) return !!types[i].attach;
+  return false;
+}
+function filesOf(c) { return (c && c.files) ? c.files : []; }
+// Ai được đính kèm / bỏ file: hồ sơ chưa trả, chưa xóa; bộ phận đang giữ hồ sơ,
+// hoặc tài khoản giám sát (được làm thay bộ phận xử lý ở riêng việc file này)
+function canAttach(role, c) {
+  if (!c || c.deleted || c.status === 'DA_TRA') return false;
+  return role === 'C' ? true : isHolder(role, c);
+}
+function fileName(name, mime) {
+  var n = str(name).replace(/[\/\\:*?"<>|\r\n\t]/g, '_').replace(/^\.+/, '').slice(-120) || 'ket-qua';
+  var ext = TEP_LOAI[mime] || '';
+  if (ext && n.toLowerCase().slice(-(ext.length + 1)) !== '.' + ext) n += '.' + ext;
+  return n;
+}
+function fileSize(b64) { return Math.floor(String(b64 || '').replace(/[^A-Za-z0-9+\/]/g, '').length * 3 / 4); }
+// Kiểm tra loại, dung lượng, số lượng file trước khi lưu
+function checkFiles(c, ups) {
+  if (!ups || !ups.length) throw new Error('Chưa chọn file nào');
+  if (filesOf(c).length + ups.length > TEP_TOI_DA) throw new Error('Mỗi hồ sơ chỉ đính kèm tối đa ' + TEP_TOI_DA + ' file');
+  return ups.map(function (f) {
+    var mime = str(f.mime);
+    if (!TEP_LOAI[mime]) throw new Error('Chỉ nhận file PDF, JPG hoặc PNG');
+    if (!/^[A-Za-z0-9+\/=\s]+$/.test(String(f.data || ''))) throw new Error('Nội dung file không hợp lệ');
+    var size = fileSize(f.data);
+    if (!size) throw new Error('File "' + str(f.name) + '" rỗng');
+    if (size > TEP_MB * 1048576) throw new Error('File "' + str(f.name) + '" lớn hơn ' + TEP_MB + ' MB');
+    return {name: fileName(f.name, mime), mime: mime, size: size};
+  });
 }
 // Hạn trả tự tính = ngày tiếp nhận + số NGÀY LÀM VIỆC của thủ tục; sau khi tạo không ai sửa được. Mã hồ sơ tự cấp.
-function coreCreate(cases, me, d, at, today, types, cal) {
+function coreCreate(cases, me, d, at, today, types, cal, pres) {
   noC(me);
   var name = lim(d.name, 'name', 'Họ tên'), type = str(d.type);
+  // Hồ sơ thiếu B đã bổ sung đủ: loại hồ sơ giữ nguyên theo hồ sơ thiếu, không đổi được khi tiếp nhận
+  var pre = null;
+  if (str(d.preId)) {
+    pre = findPre(pres || [], str(d.preId));
+    if (pre.status !== 'BS_CHO') throw new Error('Hồ sơ này chưa được bàn giao hoặc đã có người tiếp nhận. Hãy tải lại.');
+    type = pre.type;
+  }
   if (!name || !type) throw new Error('Cần nhập họ tên và thủ tục');
   var phone = checkPhone(d.phone);
   var ty = null;
@@ -160,11 +211,16 @@ function coreCreate(cases, me, d, at, today, types, cal) {
   var received = str(d.received) || today;
   if (!isYmd(received)) throw new Error('Ngày tiếp nhận không hợp lệ');
   var code = nextCode(cases, received);
-  var c = {id: newId(), code: code, name: name, phone: phone, type: type, group: ty.group || 'Khác', doneDate: '', fee: Number(ty.fee) || 0, cost: Number(ty.cost) || 0,
+  var c = {id: newId(), code: code, name: name, phone: phone, type: type, group: ty.group || 'Khác', doneDate: '', files: [], fee: Number(ty.fee) || 0, cost: Number(ty.cost) || 0,
     received: received, due: addWorkdays(received, ty.days, cal), status: 'CHO_NHAN', result: '',
     createdBy: me.name, assignee: '', note: lim(d.note, 'note', 'Ghi chú'), updatedAt: at,
     log: [{at: at, by: me.name, text: 'Tiếp nhận hồ sơ, chuyển sang bộ phận xử lý'}]};
   cases.unshift(c);
+  // Đóng hồ sơ thiếu: ghi mã hồ sơ vừa cấp và phí thủ tục để tính doanh thu của B
+  if (pre) {
+    pre.status = 'BS_XONG'; pre.caseId = c.id; pre.caseCode = c.code; pre.fee = Number(c.fee) || 0; pre.takenAt = at;
+    pre.log.push({at: at, by: me.name, text: 'Bộ phận tiếp nhận đã nhận hồ sơ đủ, cấp mã ' + c.code});
+  }
   return c;
 }
 // Chỉ sửa được họ tên, SĐT, ghi chú (mã hồ sơ do hệ thống cấp); nhật ký ghi rõ cũ → mới
@@ -186,8 +242,8 @@ function coreUpdate(cases, me, d, at) {
 }
 // Hồ sơ quá hạn: người đang giữ phải ghi lý do khi thao tác; đã có ghi chú trễ hạn của bộ phận đang giữ ở bước trước thì không bắt buộc nữa
 function needLateNote(c, at) { return isLate(c, atToDate(at)) && !hasLateNote(c); }
-function coreAct(cases, me, d, at) {
-  noC(me);
+function coreAct(cases, me, d, at, types) {
+  if (me.role === 'C') { if (d.act !== 'xong') throw new Error(C_LAM_DUOC); } else noC(me);
   var c = findCase(cases, d.id);
   if (c.deleted) throw new Error('Hồ sơ đã bị xóa');
   var note = lim(d.note, 'note', 'Nội dung'), late = isLate(c, atToDate(at));
@@ -202,6 +258,7 @@ function coreAct(cases, me, d, at) {
   }
   if (!canDo(me.role, d.act, c)) throw new Error('Không thực hiện được thao tác này ở trạng thái hiện tại (có thể người khác vừa cập nhật). Hãy tải lại.');
   var f = FLOW[d.act];
+  if (d.act === 'xong' && needAttach(c, types) && !filesOf(c).length) throw new Error('Thủ tục "' + c.type + '" bắt buộc đính kèm file kết quả (PDF hoặc ảnh) trước khi bàn giao');
   if (f.needNote && !note) throw new Error(d.act === 'bosung' ? 'Bắt buộc ghi lý do yêu cầu bổ sung' : 'Cần ghi rõ lý do / nội dung');
   if (late && !note && !hasLateNote(c)) throw new Error('Hồ sơ đã quá hạn: bắt buộc ghi lý do trễ hạn vào ô Nội dung');
   var en = {at: at, by: me.name, text: f.log + (note ? ': ' + note : '')};
@@ -254,12 +311,104 @@ function checkUsername(u) {
 function viewCases(cases, role) {
   return cases.filter(function (c) { return role !== 'A' || !c.deleted; }).map(function (c) { return role === 'A' ? hideCost(c) : c; });
 }
+// ===== HỒ SƠ THIẾU (tài khoản B nhận hồ sơ chưa đủ giấy tờ, tự đi bổ sung) =====
+// B nhận hồ sơ thiếu của công dân (tiền nhận, tiền thực chi để bổ sung) → bổ sung đủ → bàn giao cho
+// bộ phận tiếp nhận (A). A tiếp nhận thì mới cấp mã hồ sơ, tính hạn trả và chạy như hồ sơ bình thường.
+// A không thấy hồ sơ thiếu, không thấy tiền nhận / thực chi, chỉ thấy hồ sơ đã đủ chờ tiếp nhận.
+var PRE_STATUS = {
+  BS_LAM:  {label: 'Đang bổ sung',      owner: 'B', cls: 'run'},
+  BS_CHO:  {label: 'Chờ A tiếp nhận',   owner: 'A', cls: 'new'},
+  BS_XONG: {label: 'Đã thành hồ sơ',    owner: '',  cls: 'done'},
+  BS_HUY:  {label: 'Đã hủy',            owner: '',  cls: 'late'}
+};
+var PRE_FLOW = {
+  chuyen:  {label: 'Đã bổ sung đủ – bàn giao cho bộ phận tiếp nhận', from: ['BS_LAM'], to: 'BS_CHO', log: 'Bổ sung đủ hồ sơ, bàn giao cho bộ phận tiếp nhận', main: true},
+  quaylai: {label: 'Lấy lại để bổ sung tiếp',  from: ['BS_CHO'], to: 'BS_LAM', log: 'Lấy lại hồ sơ để bổ sung tiếp'},
+  huy:     {label: 'Hủy hồ sơ thiếu',          from: ['BS_LAM', 'BS_CHO'], to: 'BS_HUY', log: 'Hủy hồ sơ thiếu', needNote: true, danger: true}
+};
+// Doanh thu (nghìn đồng): A được phí thủ tục trừ tiền chi của thủ tục;
+// B được phần chênh lệch của hồ sơ thiếu sau khi trừ tiền thực chi và phí thủ tục
+function revA(c) { return (Number(c.fee) || 0) - (Number(c.cost) || 0); }
+function revB(p) { return (Number(p.got) || 0) - (Number(p.spend) || 0) - (Number(p.fee) || 0); }
+function numK(v, label) {
+  var s = str(v).replace(/\s/g, '').replace(',', '.');
+  if (s === '') return 0;
+  var n = parseFloat(s);
+  if (!isFinite(n) || n < 0) throw new Error(label + ' phải là số không âm (tính bằng nghìn đồng)');
+  if (n > 1e7) throw new Error(label + ' quá lớn');
+  return Math.round(n * 100) / 100;
+}
+function findPre(pres, id) {
+  for (var i = 0; i < (pres || []).length; i++) if (pres[i].id === id) return pres[i];
+  throw new Error('Không tìm thấy hồ sơ thiếu');
+}
+function onlyBpre(me) { if (me.role !== 'B') throw new Error('Chỉ tài khoản toàn quyền được làm việc với hồ sơ thiếu'); }
+function findType(types, name) {
+  for (var k = 0; k < (types || []).length; k++) if (types[k].name === name) return types[k];
+  throw new Error('Thủ tục "' + name + '" không có trong danh sách');
+}
+function corePreCreate(pres, me, d, at, types) {
+  onlyBpre(me);
+  var name = lim(d.name, 'name', 'Họ tên'), tn = str(d.type);
+  if (!name || !tn) throw new Error('Cần nhập họ tên và loại hồ sơ');
+  var phone = checkPhone(d.phone), ty = findType(types, tn);
+  var got = numK(d.got, 'Số tiền nhận'), spend = numK(d.spend, 'Tiền thực chi');
+  var p = {id: newId(), name: name, phone: phone, type: tn, group: ty.group || 'Khác',
+    got: got, spend: spend, fee: Number(ty.fee) || 0, status: 'BS_LAM',
+    createdBy: me.name, createdAt: at, takenAt: '', note: lim(d.note, 'note', 'Ghi chú'), caseId: '', caseCode: '',
+    log: [{at: at, by: me.name, text: 'Nhận hồ sơ thiếu của công dân: tiền nhận ' + got + 'k, thực chi ' + spend + 'k'}]};
+  pres.unshift(p);
+  return p;
+}
+// Sửa được cho đến khi A tiếp nhận; mọi thay đổi tiền đều ghi vào lịch sử
+function corePreUpdate(pres, me, d, at) {
+  onlyBpre(me);
+  var p = findPre(pres, d.id);
+  if (p.status === 'BS_XONG') throw new Error('Hồ sơ đã được tiếp nhận và cấp mã, không sửa được nữa');
+  if (p.status === 'BS_HUY') throw new Error('Hồ sơ thiếu này đã hủy');
+  var v = {name: lim(d.name, 'name', 'Họ tên'), phone: checkPhone(d.phone), got: numK(d.got, 'Số tiền nhận'),
+    spend: numK(d.spend, 'Tiền thực chi'), note: lim(d.note, 'note', 'Ghi chú')};
+  if (!v.name) throw new Error('Cần nhập họ tên');
+  var label = {name: 'Họ tên', phone: 'SĐT', got: 'Tiền nhận', spend: 'Thực chi', note: 'Ghi chú'}, ch = [];
+  for (var k in label) {
+    var o = (k === 'got' || k === 'spend') ? (Number(p[k]) || 0) : str(p[k]);
+    if (o !== v[k]) { ch.push(label[k] + ': ' + (o === '' ? '(trống)' : o) + ' → ' + (v[k] === '' ? '(trống)' : v[k])); p[k] = v[k]; }
+  }
+  if (!ch.length) throw new Error('Chưa có thay đổi nào');
+  p.log.push({at: at, by: me.name, text: 'Sửa hồ sơ thiếu: ' + ch.join('; ')});
+  return p;
+}
+function canPre(role, act, p) { var f = PRE_FLOW[act]; return !!f && role === 'B' && f.from.indexOf(p.status) >= 0; }
+function corePreAct(pres, me, d, at) {
+  onlyBpre(me);
+  var p = findPre(pres, d.id), note = lim(d.note, 'note', 'Nội dung');
+  if (d.act === 'ghichu') {
+    if (!note) throw new Error('Chưa nhập nội dung ghi chú');
+    p.log.push({at: at, by: me.name, text: 'Ghi chú: ' + note});
+    return p;
+  }
+  if (!canPre(me.role, d.act, p)) throw new Error('Không làm được thao tác này ở trạng thái hiện tại (có thể người khác vừa cập nhật). Hãy tải lại.');
+  var f = PRE_FLOW[d.act];
+  if (f.needNote && !note) throw new Error('Bắt buộc ghi lý do hủy hồ sơ thiếu');
+  p.status = f.to;
+  p.log.push({at: at, by: me.name, text: f.log + (note ? ': ' + note : '')});
+  return p;
+}
+// Dữ liệu hồ sơ thiếu trả về theo quyền: A chỉ thấy hồ sơ đã bổ sung đủ đang chờ mình tiếp nhận,
+// và không thấy tiền nhận / thực chi / lịch sử bổ sung
+function viewPres(pres, role) {
+  if (role !== 'A') return pres;
+  return pres.filter(function (p) { return p.status === 'BS_CHO'; }).map(function (p) {
+    return {id: p.id, name: p.name, phone: p.phone, type: p.type, group: p.group, status: p.status};
+  });
+}
 // ===== HẾT LÕI =====
 
 
-var H_CASE = ['id','code','name','phone','type','received','due','status','result','createdBy','assignee','note','updatedAt','log','group','doneDate','fee','cost','deleted','deletedBy','deletedAt','deleteReason','rev'];
+var H_CASE = ['id','code','name','phone','type','received','due','status','result','createdBy','assignee','note','updatedAt','log','group','doneDate','fee','cost','deleted','deletedBy','deletedAt','deleteReason','rev','files'];
+var H_PRE = ['id','name','phone','type','group','got','spend','fee','status','createdBy','createdAt','takenAt','note','log','caseId','caseCode'];
 var H_USER = ['username','name','role','salt','hash','active'];
-var H_TYPE = ['name','days','group','fee','cost'];
+var H_TYPE = ['name','days','group','fee','cost','attach'];
 var H_LOG = ['time','username','result','note','role'];
 var H_CAL = ['date','kind','name'];
 
@@ -381,20 +530,31 @@ function checkNewPass_(p) { if (String(p || '').length < MK_TOI_THIEU) throw new
 function loadCases_() {
   return rows_('HoSo', H_CASE).map(function (c) {
     try { c.log = JSON.parse(c.log || '[]'); } catch (e) { c.log = []; }
+    try { c.files = JSON.parse(c.files || '[]'); } catch (e) { c.files = []; }
     return c;
   });
 }
 function saveCase_(c) { c.rev = Date.now(); writeRow_('HoSo', H_CASE, c, c._row); }
+// Hồ sơ thiếu (trang HoSoThieu): B nhận hồ sơ chưa đủ giấy tờ, tự đi bổ sung
+function loadPres_() {
+  return rows_('HoSoThieu', H_PRE).map(function (p) {
+    try { p.log = JSON.parse(p.log || '[]'); } catch (e) { p.log = []; }
+    p.got = Number(p.got) || 0; p.spend = Number(p.spend) || 0; p.fee = Number(p.fee) || 0;
+    return p;
+  }).reverse();
+}
+function cleanPre_(p) { var o = {}; H_PRE.forEach(function (h) { o[h] = p[h]; }); return o; }
+function savePre_(p) { writeRow_('HoSoThieu', H_PRE, p, p._row); }
 function loadTypes_() {
   var c = cacheGet_('types'); if (c) return c;
-  c = rows_('ThuTuc', H_TYPE).map(function (t) { return {group: t.group || 'Khác', name: t.name, days: Number(t.days) || 0, fee: Number(t.fee) || 0, cost: Number(t.cost) || 0}; });
+  c = rows_('ThuTuc', H_TYPE).map(function (t) { return {group: t.group || 'Khác', name: t.name, days: Number(t.days) || 0, fee: Number(t.fee) || 0, cost: Number(t.cost) || 0, attach: t.attach === '1' || t.attach === 'true'}; });
   cachePut_('types', c); return c;
 }
 function writeTypes_(list) {
   var ts = sheet_('ThuTuc', H_TYPE);
   cacheClear_();
   var vals = list.filter(function (t) { return str(t.name); }).map(function (t) {
-    return [str(t.name), String(Math.max(0, parseInt(t.days, 10) || 0)), str(t.group) || 'Khác', String(Math.max(0, Number(t.fee) || 0)), String(Math.max(0, Number(t.cost) || 0))];
+    return [str(t.name), String(Math.max(0, parseInt(t.days, 10) || 0)), str(t.group) || 'Khác', String(Math.max(0, Number(t.fee) || 0)), String(Math.max(0, Number(t.cost) || 0)), t.attach ? '1' : ''];
   });
   if (!vals.length) return;
   // Ghi cả bảng một lần (không xóa trước rồi ghi từng dòng, tránh mất dữ liệu khi lỗi giữa chừng)
@@ -407,20 +567,48 @@ function writeTypes_(list) {
 function typesDiff_(oldL, newL) {
   var o = {}, n = {}, ch = [];
   oldL.forEach(function (t) { o[t.name] = t; });
-  newL.forEach(function (t) { if (str(t.name)) n[str(t.name)] = {name: str(t.name), group: str(t.group) || 'Khác', days: Math.max(0, parseInt(t.days, 10) || 0), fee: Math.max(0, Number(t.fee) || 0), cost: Math.max(0, Number(t.cost) || 0)}; });
+  newL.forEach(function (t) { if (str(t.name)) n[str(t.name)] = {name: str(t.name), group: str(t.group) || 'Khác', days: Math.max(0, parseInt(t.days, 10) || 0), fee: Math.max(0, Number(t.fee) || 0), cost: Math.max(0, Number(t.cost) || 0), attach: !!t.attach}; });
   Object.keys(n).forEach(function (k) {
     var a = o[k], b = n[k];
-    if (!a) { ch.push('Thêm "' + k + '" (' + b.days + ' ngày, nhận ' + b.fee + ', chi ' + b.cost + ')'); return; }
+    if (!a) { ch.push('Thêm "' + k + '" (' + b.days + ' ngày, nhận ' + b.fee + ', chi ' + b.cost + (b.attach ? ', có đính kèm file' : '') + ')'); return; }
     var d = [];
     if (a.group !== b.group) d.push('nhóm ' + a.group + ' → ' + b.group);
     if (a.days !== b.days) d.push('số ngày ' + a.days + ' → ' + b.days);
     if (a.fee !== b.fee) d.push('nhận ' + a.fee + ' → ' + b.fee);
     if (a.cost !== b.cost) d.push('chi ' + a.cost + ' → ' + b.cost);
+    if (!a.attach !== !b.attach) d.push(b.attach ? 'bật đính kèm file kết quả' : 'bỏ đính kèm file kết quả');
     if (d.length) ch.push('"' + k + '": ' + d.join(', '));
   });
   Object.keys(o).forEach(function (k) { if (!n[k]) ch.push('Xóa "' + k + '"'); });
   var s = ch.join('; ');
   return s.length > 2000 ? s.slice(0, 2000) + '…' : s;
+}
+// ===== FILE KẾT QUẢ TRÊN GOOGLE DRIVE =====
+function subFolder_(parent, name) {
+  var it = parent.getFoldersByName(name);
+  return it.hasNext() ? it.next() : parent.createFolder(name);
+}
+// Thư mục riêng cho từng hồ sơ: "Hồ sơ dịch vụ / <năm> / <mã hồ sơ>" trên Drive của chủ bảng tính.
+// File để riêng tư (không chia sẻ link), app lấy nội dung qua máy chủ này.
+function caseFolder_(c) {
+  var y = String(c.received || '').slice(0, 4);
+  var root = subFolder_(DriveApp.getRootFolder(), DRIVE_THU_MUC);
+  return subFolder_(subFolder_(root, /^\d{4}$/.test(y) ? y : 'khac'), str(c.code) || str(c.id));
+}
+// Tài khoản giám sát chỉ được đổi dấu "đính kèm", không được sửa tên, nhóm, số ngày hay tiền
+function onlyAttach_(oldL, newL) {
+  var nm = {}, out = [];
+  (newL || []).forEach(function (t) { if (str(t.name)) nm[str(t.name)] = t; });
+  var loi = 'Tài khoản giám sát chỉ được đổi dấu đính kèm file; tên, nhóm, số ngày và tiền phải để nguyên';
+  if (Object.keys(nm).length !== oldL.length) throw new Error(loi);
+  oldL.forEach(function (t) {
+    var b = nm[t.name];
+    if (!b) throw new Error(loi);
+    if ((str(b.group) || 'Khác') !== t.group || (Math.max(0, parseInt(b.days, 10) || 0)) !== t.days
+      || (Math.max(0, Number(b.fee) || 0)) !== t.fee || (Math.max(0, Number(b.cost) || 0)) !== t.cost) throw new Error(loi);
+    out.push({name: t.name, group: t.group, days: t.days, fee: t.fee, cost: t.cost, attach: !!b.attach});
+  });
+  return out;
 }
 function pubUser_(u) { return {username: u.username, name: u.name, role: u.role, active: u.active !== 'false'}; }
 function clean_(c) { var o = {}; H_CASE.forEach(function (h) { o[h] = c[h]; }); return o; }
@@ -428,6 +616,7 @@ function clean_(c) { var o = {}; H_CASE.forEach(function (h) { o[h] = c[h]; }); 
 /** Chạy 1 lần để tạo các trang tính và tài khoản quản trị */
 function caiDat() {
   sheet_('HoSo', H_CASE);
+  sheet_('HoSoThieu', H_PRE);
   loadCal_();
   var types = rows_('ThuTuc', H_TYPE);
   // Chưa có thủ tục, hoặc danh sách cũ chưa chia nhóm → nạp danh sách mẫu theo nhóm
@@ -466,7 +655,7 @@ function doPost(e) {
   try {
     var d = JSON.parse(e.postData.contents);
     // Chỉ khóa khi ghi dữ liệu; xem danh sách, nhật ký, lưu trữ thì không phải chờ nhau
-    if (['list', 'loginLog', 'archive'].indexOf(d.action) < 0) lock.waitLock(20000);
+    if (['list', 'loginLog', 'archive', 'getFile'].indexOf(d.action) < 0) lock.waitLock(20000);
     return out_(handle_(d));
   } catch (err) {
     var msg = String(err && err.message || err);
@@ -612,6 +801,7 @@ function handle_(d) {
   var me = auth_(d.token);
   var onlyB = function () { if (me.role !== 'B') throw new Error('Chỉ tài khoản toàn quyền được làm việc này'); };
   var cases = loadCases_();
+  var pres = loadPres_();
   var res = {ok: true}, changed = null;
 
   switch (d.action) {
@@ -624,21 +814,22 @@ function handle_(d) {
         var hay = foldVN([c.code, c.name, c.phone, phoneAlt(c.phone)].join(' '));
         return hay.indexOf(qq) >= 0 || (qp.length >= 2 && hay.indexOf(qp) >= 0);
       }).slice(-50);
-      arc.forEach(function (c) { try { c.log = JSON.parse(c.log || '[]'); } catch (e) { c.log = []; } });
+      arc.forEach(function (c) { try { c.log = JSON.parse(c.log || '[]'); } catch (e) { c.log = []; } try { c.files = JSON.parse(c.files || '[]'); } catch (e) { c.files = []; } });
       res.archive = viewCases(arc.map(clean_), me.role);
       break;
     case 'create':
       var td0 = today_(), rc = str(d.received) || td0;
       if (isYmd(rc) && (rc > td0 || rc < addDaysYmd(td0, -LUI_NGAY_TOI_DA))) throw new Error('Ngày tiếp nhận chỉ được từ ' + addDaysYmd(td0, -LUI_NGAY_TOI_DA).split('-').reverse().join('/') + ' đến hôm nay');
-      changed = coreCreate(cases, me, d, nowStr_(), td0, loadTypes_(), loadCal_());
+      changed = coreCreate(cases, me, d, nowStr_(), td0, loadTypes_(), loadCal_(), pres);
       changed.rev = Date.now();
       writeRow_('HoSo', H_CASE, changed);
+      if (str(d.preId)) savePre_(findPre(pres, str(d.preId)));
       res.case = clean_(changed);
       break;
     case 'update':
       changed = coreUpdate(cases, me, d, nowStr_()); saveCase_(changed); res.case = clean_(changed); break;
     case 'act':
-      changed = coreAct(cases, me, d, nowStr_()); saveCase_(changed); res.case = clean_(changed); break;
+      changed = coreAct(cases, me, d, nowStr_(), loadTypes_()); saveCase_(changed); res.case = clean_(changed); break;
     case 'delete':
       changed = coreDelete(cases, me, d, nowStr_()); saveCase_(changed); res.case = clean_(changed);
       logLogin_(me.username, 'Xóa hồ sơ', changed.code + ' – ' + changed.name + ' | Lý do: ' + changed.deleteReason, me.role);
@@ -647,11 +838,26 @@ function handle_(d) {
       changed = coreRestore(cases, me, d, nowStr_()); saveCase_(changed); res.case = clean_(changed);
       logLogin_(me.username, 'Khôi phục hồ sơ', changed.code + ' – ' + changed.name + (str(d.note) ? ' | ' + str(d.note) : ''), me.role);
       break;
+    case 'addPre':
+      var np = corePreCreate(pres, me, d, nowStr_(), loadTypes_());
+      writeRow_('HoSoThieu', H_PRE, np);
+      res.pre = np;
+      logLogin_(me.username, 'Nhận hồ sơ thiếu', np.name + ' – ' + np.type + ' | nhận ' + np.got + 'k, thực chi ' + np.spend + 'k', me.role);
+      break;
+    case 'updatePre':
+      res.pre = corePreUpdate(pres, me, d, nowStr_()); savePre_(res.pre);
+      logLogin_(me.username, 'Sửa hồ sơ thiếu', res.pre.name + ' | ' + (res.pre.log[res.pre.log.length - 1] || {}).text, me.role);
+      break;
+    case 'actPre':
+      res.pre = corePreAct(pres, me, d, nowStr_()); savePre_(res.pre);
+      if (d.act === 'huy') logLogin_(me.username, 'Hủy hồ sơ thiếu', res.pre.name + ' – ' + res.pre.type + ' | Lý do: ' + str(d.note), me.role);
+      break;
     case 'saveTypes':
-      onlyB();
+      if (me.role === 'A') throw new Error('Chỉ tài khoản toàn quyền được làm việc này');
       if (!(d.types || []).some(function (t) { return str(t.name); })) throw new Error('Cần ít nhất 1 thủ tục');
-      var tdiff = typesDiff_(loadTypes_(), d.types);
-      writeTypes_(d.types);
+      var tNew = me.role === 'C' ? onlyAttach_(loadTypes_(), d.types) : d.types;
+      var tdiff = typesDiff_(loadTypes_(), tNew);
+      writeTypes_(tNew);
       if (tdiff) logLogin_(me.username, 'Sửa thủ tục / giá', tdiff, me.role);
       break;
     case 'saveCal':
@@ -725,6 +931,38 @@ function handle_(d) {
       res.log = rows_('NhatKy', H_LOG).filter(function (x) { return me.role === 'C' || x.role !== 'C'; })
         .slice(-200).reverse().map(function (x) { return {time: x.time, username: x.username, result: x.result, note: x.note, role: x.role}; });
       break;
+    case 'upload':
+      var cu = findCase(cases, d.id);
+      if (!canAttach(me.role, cu)) throw new Error(cu.status === 'DA_TRA' ? 'Hồ sơ đã trả kết quả, không đính kèm thêm được' : 'Bạn không đính kèm được file cho hồ sơ ở trạng thái này');
+      var metas = checkFiles(cu, d.files), atU = nowStr_(), fol = caseFolder_(cu), added = [];
+      for (var iu = 0; iu < metas.length; iu++) {
+        var fi = fol.createFile(Utilities.newBlob(Utilities.base64Decode(String(d.files[iu].data).replace(/\s/g, '')), metas[iu].mime, metas[iu].name));
+        added.push({fid: fi.getId(), name: metas[iu].name, mime: metas[iu].mime, size: metas[iu].size, by: me.name, at: atU});
+      }
+      cu.files = filesOf(cu).concat(added);
+      cu.updatedAt = atU;
+      cu.log.push({at: atU, by: me.name, text: 'Đính kèm file kết quả: ' + added.map(function (x) { return x.name; }).join(', ')});
+      saveCase_(cu); res.case = clean_(cu);
+      break;
+    case 'delFile':
+      var cx = findCase(cases, d.id);
+      if (!canAttach(me.role, cx)) throw new Error('Hồ sơ đã trả kết quả hoặc không thuộc bộ phận của bạn, không bỏ được file');
+      var keep = [], gone = null;
+      filesOf(cx).forEach(function (x) { if (x.fid === str(d.fid) && !gone) gone = x; else keep.push(x); });
+      if (!gone) throw new Error('Không tìm thấy file này');
+      try { DriveApp.getFileById(gone.fid).setTrashed(true); } catch (e) {}
+      var atX = nowStr_();
+      cx.files = keep; cx.updatedAt = atX;
+      cx.log.push({at: atX, by: me.name, text: 'Bỏ file đính kèm: ' + gone.name});
+      saveCase_(cx); res.case = clean_(cx);
+      break;
+    case 'getFile':
+      var cf = findCase(cases, d.id), ent = null;
+      if (me.role === 'A' && cf.deleted) throw new Error('Không tìm thấy hồ sơ');
+      filesOf(cf).forEach(function (x) { if (x.fid === str(d.fid)) ent = x; });
+      if (!ent) throw new Error('Không tìm thấy file này');
+      var blob = DriveApp.getFileById(ent.fid).getBlob();
+      return {ok: true, file: {fid: ent.fid, name: ent.name, mime: ent.mime, data: Utilities.base64Encode(blob.getBytes())}};
     default: throw new Error('Thao tác không hợp lệ');
   }
   var view = me.role === 'A' ? hideCost : function (x) { return x; };
@@ -733,6 +971,7 @@ function handle_(d) {
   res.ids = vis.map(function (c) { return c.id; });
   res.cases = since ? vis.filter(function (c) { return Number(c.rev || 0) > since; }) : vis;
   res.delta = !!since; res.now = t0 - 120000; // lùi 2 phút: không bỏ sót thay đổi đang ghi dở lúc tải
+  res.pres = viewPres(pres.map(cleanPre_), me.role);
   res.types = loadTypes_().map(view);
   res.cal = loadCal_();
   if (res.case) res.case = view(res.case);
