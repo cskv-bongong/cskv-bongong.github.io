@@ -149,6 +149,16 @@ body:has(#appView:not([hidden])){padding-bottom:calc(78px + env(safe-area-inset-
 .p-done{background:light-dark(#e9edf3,#222b38);color:var(--mut)}
 .p-late{background:light-dark(#fde6e3,#47221c);color:var(--warn)}
 .empty{text-align:center;color:var(--mut);padding:36px 16px;background:var(--card);border:1px dashed var(--line);border-radius:16px}
+/* Hồ sơ thiếu: khối nhắc trên trang danh sách và từng dòng hồ sơ */
+.pretop{background:var(--card);border:1px solid var(--amb);border-left:4px solid var(--amb);border-radius:16px;padding:14px;margin:0 0 12px;display:grid;gap:8px}
+.pretop h3{font-size:16px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.pretop h3 b{color:var(--amb);font-size:22px}
+.pretop p{margin:0;color:var(--mut);font-size:13px}
+.prow{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;text-align:left;background:light-dark(#fff,#1a2231);border:1px solid var(--line);border-radius:14px;padding:10px 12px;min-height:52px;font-weight:400}
+.prow b{font-weight:600;font-size:15px}.prow span{display:block;color:var(--mut);font-size:12.5px}
+.prow b.ok{color:light-dark(#11734a,#8fe0bb);font-weight:700}
+.prow em{font-style:normal;font-weight:600;color:var(--acc);white-space:nowrap}
+.prow .pill{flex:none}
 .mode{text-align:center;font-size:12.5px;color:var(--mut);padding:8px 0 16px}
 .fab{position:fixed;right:16px;bottom:calc(88px + env(safe-area-inset-bottom));z-index:7;display:flex;align-items:center;gap:8px;background:var(--g2);color:#fff;border-radius:18px;min-height:56px;padding:0 20px 0 16px;box-shadow:0 8px 22px rgba(19,102,201,.4);font-size:15px}
 .fab svg{stroke-width:2.6}
@@ -174,12 +184,14 @@ body:has(#appView:not([hidden])){padding-bottom:calc(78px + env(safe-area-inset-
       <button class="b2 full" id="fclr" type="button">Bỏ lọc ngày và người</button>
     </div>
   </div>
+  <div id="preTop"></div>
   <div class="list" id="list"></div>
   <div class="mode" id="modeLine"></div>
 </main>
 <button class="fab" id="newBtn" aria-label="Tiếp nhận hồ sơ mới"><svg class="i"><use href="#ic-plus"/></svg>Tiếp nhận</button>
 <nav class="nav" aria-label="Điều hướng"><div class="sidebrand deskonly"><div class="lg"><svg class="i"><use href="#ic-folder"/></svg></div><div><b>Hồ sơ</b><span id="sideWho"></span></div></div><div class="in">
   <button id="navList" class="on"><svg class="i"><use href="#ic-list"/></svg>Hồ sơ</button>
+  <button id="preBtn" hidden><svg class="i"><use href="#ic-inbox"/></svg>Hồ sơ thiếu</button>
   <button id="repBtn" hidden><svg class="i"><use href="#ic-chart"/></svg>Báo cáo</button>
   <button id="setBtn"><svg class="i"><use href="#ic-set"/></svg>Cài đặt</button>
   <button id="outBtn"><svg class="i"><use href="#ic-out"/></svg>Đăng xuất</button>
@@ -469,9 +481,16 @@ function canDo(role, act, c) {
   return !!f && !c.deleted && role !== 'C' && f.from.indexOf(c.status) >= 0 && (role === 'B' || f.roles.indexOf(role) >= 0);
 }
 // Hạn trả tự tính = ngày tiếp nhận + số NGÀY LÀM VIỆC của thủ tục; sau khi tạo không ai sửa được. Mã hồ sơ tự cấp.
-function coreCreate(cases, me, d, at, today, types, cal) {
+function coreCreate(cases, me, d, at, today, types, cal, pres) {
   noC(me);
   var name = lim(d.name, 'name', 'Họ tên'), type = str(d.type);
+  // Hồ sơ thiếu B đã bổ sung đủ: loại hồ sơ giữ nguyên theo hồ sơ thiếu, không đổi được khi tiếp nhận
+  var pre = null;
+  if (str(d.preId)) {
+    pre = findPre(pres || [], str(d.preId));
+    if (pre.status !== 'BS_CHO') throw new Error('Hồ sơ này chưa được bàn giao hoặc đã có người tiếp nhận. Hãy tải lại.');
+    type = pre.type;
+  }
   if (!name || !type) throw new Error('Cần nhập họ tên và thủ tục');
   var phone = checkPhone(d.phone);
   var ty = null;
@@ -485,6 +504,11 @@ function coreCreate(cases, me, d, at, today, types, cal) {
     createdBy: me.name, assignee: '', note: lim(d.note, 'note', 'Ghi chú'), updatedAt: at,
     log: [{at: at, by: me.name, text: 'Tiếp nhận hồ sơ, chuyển sang bộ phận xử lý'}]};
   cases.unshift(c);
+  // Đóng hồ sơ thiếu: ghi mã hồ sơ vừa cấp và phí thủ tục để tính doanh thu của B
+  if (pre) {
+    pre.status = 'BS_XONG'; pre.caseId = c.id; pre.caseCode = c.code; pre.fee = Number(c.fee) || 0; pre.takenAt = at;
+    pre.log.push({at: at, by: me.name, text: 'Bộ phận tiếp nhận đã nhận hồ sơ đủ, cấp mã ' + c.code});
+  }
   return c;
 }
 // Chỉ sửa được họ tên, SĐT, ghi chú (mã hồ sơ do hệ thống cấp); nhật ký ghi rõ cũ → mới
@@ -574,6 +598,97 @@ function checkUsername(u) {
 function viewCases(cases, role) {
   return cases.filter(function (c) { return role !== 'A' || !c.deleted; }).map(function (c) { return role === 'A' ? hideCost(c) : c; });
 }
+// ===== HỒ SƠ THIẾU (tài khoản B nhận hồ sơ chưa đủ giấy tờ, tự đi bổ sung) =====
+// B nhận hồ sơ thiếu của công dân (tiền nhận, tiền thực chi để bổ sung) → bổ sung đủ → bàn giao cho
+// bộ phận tiếp nhận (A). A tiếp nhận thì mới cấp mã hồ sơ, tính hạn trả và chạy như hồ sơ bình thường.
+// A không thấy hồ sơ thiếu, không thấy tiền nhận / thực chi, chỉ thấy hồ sơ đã đủ chờ tiếp nhận.
+var PRE_STATUS = {
+  BS_LAM:  {label: 'Đang bổ sung',      owner: 'B', cls: 'run'},
+  BS_CHO:  {label: 'Chờ A tiếp nhận',   owner: 'A', cls: 'new'},
+  BS_XONG: {label: 'Đã thành hồ sơ',    owner: '',  cls: 'done'},
+  BS_HUY:  {label: 'Đã hủy',            owner: '',  cls: 'late'}
+};
+var PRE_FLOW = {
+  chuyen:  {label: 'Đã bổ sung đủ – bàn giao cho bộ phận tiếp nhận', from: ['BS_LAM'], to: 'BS_CHO', log: 'Bổ sung đủ hồ sơ, bàn giao cho bộ phận tiếp nhận', main: true},
+  quaylai: {label: 'Lấy lại để bổ sung tiếp',  from: ['BS_CHO'], to: 'BS_LAM', log: 'Lấy lại hồ sơ để bổ sung tiếp'},
+  huy:     {label: 'Hủy hồ sơ thiếu',          from: ['BS_LAM', 'BS_CHO'], to: 'BS_HUY', log: 'Hủy hồ sơ thiếu', needNote: true, danger: true}
+};
+// Doanh thu (nghìn đồng): A được phí thủ tục trừ tiền chi của thủ tục;
+// B được phần chênh lệch của hồ sơ thiếu sau khi trừ tiền thực chi và phí thủ tục
+function revA(c) { return (Number(c.fee) || 0) - (Number(c.cost) || 0); }
+function revB(p) { return (Number(p.got) || 0) - (Number(p.spend) || 0) - (Number(p.fee) || 0); }
+function numK(v, label) {
+  var s = str(v).replace(/\s/g, '').replace(',', '.');
+  if (s === '') return 0;
+  var n = parseFloat(s);
+  if (!isFinite(n) || n < 0) throw new Error(label + ' phải là số không âm (tính bằng nghìn đồng)');
+  if (n > 1e7) throw new Error(label + ' quá lớn');
+  return Math.round(n * 100) / 100;
+}
+function findPre(pres, id) {
+  for (var i = 0; i < (pres || []).length; i++) if (pres[i].id === id) return pres[i];
+  throw new Error('Không tìm thấy hồ sơ thiếu');
+}
+function onlyBpre(me) { if (me.role !== 'B') throw new Error('Chỉ tài khoản toàn quyền được làm việc với hồ sơ thiếu'); }
+function findType(types, name) {
+  for (var k = 0; k < (types || []).length; k++) if (types[k].name === name) return types[k];
+  throw new Error('Thủ tục "' + name + '" không có trong danh sách');
+}
+function corePreCreate(pres, me, d, at, types) {
+  onlyBpre(me);
+  var name = lim(d.name, 'name', 'Họ tên'), tn = str(d.type);
+  if (!name || !tn) throw new Error('Cần nhập họ tên và loại hồ sơ');
+  var phone = checkPhone(d.phone), ty = findType(types, tn);
+  var got = numK(d.got, 'Số tiền nhận'), spend = numK(d.spend, 'Tiền thực chi');
+  var p = {id: newId(), name: name, phone: phone, type: tn, group: ty.group || 'Khác',
+    got: got, spend: spend, fee: Number(ty.fee) || 0, status: 'BS_LAM',
+    createdBy: me.name, createdAt: at, takenAt: '', note: lim(d.note, 'note', 'Ghi chú'), caseId: '', caseCode: '',
+    log: [{at: at, by: me.name, text: 'Nhận hồ sơ thiếu của công dân: tiền nhận ' + got + 'k, thực chi ' + spend + 'k'}]};
+  pres.unshift(p);
+  return p;
+}
+// Sửa được cho đến khi A tiếp nhận; mọi thay đổi tiền đều ghi vào lịch sử
+function corePreUpdate(pres, me, d, at) {
+  onlyBpre(me);
+  var p = findPre(pres, d.id);
+  if (p.status === 'BS_XONG') throw new Error('Hồ sơ đã được tiếp nhận và cấp mã, không sửa được nữa');
+  if (p.status === 'BS_HUY') throw new Error('Hồ sơ thiếu này đã hủy');
+  var v = {name: lim(d.name, 'name', 'Họ tên'), phone: checkPhone(d.phone), got: numK(d.got, 'Số tiền nhận'),
+    spend: numK(d.spend, 'Tiền thực chi'), note: lim(d.note, 'note', 'Ghi chú')};
+  if (!v.name) throw new Error('Cần nhập họ tên');
+  var label = {name: 'Họ tên', phone: 'SĐT', got: 'Tiền nhận', spend: 'Thực chi', note: 'Ghi chú'}, ch = [];
+  for (var k in label) {
+    var o = (k === 'got' || k === 'spend') ? (Number(p[k]) || 0) : str(p[k]);
+    if (o !== v[k]) { ch.push(label[k] + ': ' + (o === '' ? '(trống)' : o) + ' → ' + (v[k] === '' ? '(trống)' : v[k])); p[k] = v[k]; }
+  }
+  if (!ch.length) throw new Error('Chưa có thay đổi nào');
+  p.log.push({at: at, by: me.name, text: 'Sửa hồ sơ thiếu: ' + ch.join('; ')});
+  return p;
+}
+function canPre(role, act, p) { var f = PRE_FLOW[act]; return !!f && role === 'B' && f.from.indexOf(p.status) >= 0; }
+function corePreAct(pres, me, d, at) {
+  onlyBpre(me);
+  var p = findPre(pres, d.id), note = lim(d.note, 'note', 'Nội dung');
+  if (d.act === 'ghichu') {
+    if (!note) throw new Error('Chưa nhập nội dung ghi chú');
+    p.log.push({at: at, by: me.name, text: 'Ghi chú: ' + note});
+    return p;
+  }
+  if (!canPre(me.role, d.act, p)) throw new Error('Không làm được thao tác này ở trạng thái hiện tại (có thể người khác vừa cập nhật). Hãy tải lại.');
+  var f = PRE_FLOW[d.act];
+  if (f.needNote && !note) throw new Error('Bắt buộc ghi lý do hủy hồ sơ thiếu');
+  p.status = f.to;
+  p.log.push({at: at, by: me.name, text: f.log + (note ? ': ' + note : '')});
+  return p;
+}
+// Dữ liệu hồ sơ thiếu trả về theo quyền: A chỉ thấy hồ sơ đã bổ sung đủ đang chờ mình tiếp nhận,
+// và không thấy tiền nhận / thực chi / lịch sử bổ sung
+function viewPres(pres, role) {
+  if (role !== 'A') return pres;
+  return pres.filter(function (p) { return p.status === 'BS_CHO'; }).map(function (p) {
+    return {id: p.id, name: p.name, phone: p.phone, type: p.type, group: p.group, status: p.status};
+  });
+}
 // ===== HẾT LÕI =====
 
 </script>
@@ -593,7 +708,7 @@ const ls={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return 
 const FIXED_API=window.QLHS_API||'';
 let apiUrl=FIXED_API||ls.get('qlhs2-api')||'';
 let sess=ls.get('qlhs2-sess');
-let cases=[],types=[],users=[],cal=JSON.parse(JSON.stringify(LICH_MAC_DINH));
+let cases=[],pres=[],types=[],users=[],cal=JSON.parse(JSON.stringify(LICH_MAC_DINH));
 let filter='todo',q='',ft='',fg='';
 let fd={k:'received',a:'',b:'',by:'',as:''}; // lọc theo ngày và người
 const groupsOf=()=>{const g=[];types.forEach(t=>{const n=t.group||'Khác';if(g.indexOf(n)<0)g.push(n)});return g};
@@ -617,7 +732,11 @@ function demoSeed(){
   mk('HS-006','Đinh Văn Hùng','0868222333','Đăng ký khai sinh',3,[[B,'nhan'],[B,'xong'],[A,'tra']]);
   mk('HS-007','Ksor Y Blai','0905777666','Xác nhận tình trạng hôn nhân',8,[[B,'nhan'],[B,'xong'],[A,'tra']]);
   mk('HS-008','Hoàng Thị Mai','0913888999','Chứng thực bản sao từ bản chính',0,[]);
-  return {types:T,users:U,cases:cs,cal:JSON.parse(JSON.stringify(LICH_MAC_DINH))};
+  const ps=[];
+  corePreCreate(ps,B,{name:'Nguyễn Thị Lan',phone:'0905222111',type:'Đăng ký thường trú',got:1000,spend:500,note:'Thiếu giấy tờ chứng minh chỗ ở, nhận bổ sung giúp'},now(),T);
+  corePreCreate(ps,B,{name:'Trần Văn Nam',phone:'0912777444',type:'Đăng ký thường trú',got:800,spend:300,note:'Đang xin xác nhận của chủ hộ'},now(),T);
+  corePreAct(ps,B,{id:ps[0].id,act:'chuyen'},now());
+  return {types:T,users:U,cases:cs,pres:ps,cal:JSON.parse(JSON.stringify(LICH_MAC_DINH))};
 }
 function demo(action,d){
   const s=ls.get(DKEY)||demoSeed();
@@ -629,7 +748,10 @@ function demo(action,d){
   switch(action){
     case 'login':{const u=s.users.find(u=>u.username===str(d.username)&&u.pass===d.password&&u.active!==false);if(!u)throw new Error('Sai tên đăng nhập hoặc mật khẩu');res.token='demo';res.user=pub(u);break}
     case 'list':break;
-    case 'create':res.case=coreCreate(s.cases,me,d,now(),today(),s.types,s.cal||LICH_MAC_DINH);break;
+    case 'create':res.case=coreCreate(s.cases,me,d,now(),today(),s.types,s.cal||LICH_MAC_DINH,s.pres=s.pres||[]);break;
+    case 'addPre':res.pre=corePreCreate(s.pres=s.pres||[],me,d,now(),s.types);break;
+    case 'updatePre':res.pre=corePreUpdate(s.pres=s.pres||[],me,d,now());break;
+    case 'actPre':res.pre=corePreAct(s.pres=s.pres||[],me,d,now());break;
     case 'saveCal':B();s.cal=(d.cal||[]).map(x=>({date:str(x.date),kind:x.kind==='lambu'?'lambu':'nghi',name:str(x.name)})).filter(x=>isYmd(x.date)).sort((a,b)=>a.date<b.date?-1:1);break;
     case 'update':res.case=coreUpdate(s.cases,me,d,now());break;
     case 'act':res.case=coreAct(s.cases,me,d,now());break;
@@ -656,15 +778,15 @@ function demo(action,d){
     default:throw new Error('Thao tác không hợp lệ');
   }
   ls.set(DKEY,s);
-  if(action!=='login'){const f=me.role==='A'?hideCost:(x=>x);res.cases=viewCases(s.cases,me.role);res.types=s.types.map(f);res.cal=s.cal||LICH_MAC_DINH;if(res.case)res.case=f(res.case);if(me.role==='B')res.users=s.users.filter(u=>u.role!=='C').map(pub)}
+  if(action!=='login'){const f=me.role==='A'?hideCost:(x=>x);res.cases=viewCases(s.cases,me.role);res.pres=viewPres(s.pres||[],me.role);res.types=s.types.map(f);res.cal=s.cal||LICH_MAC_DINH;if(res.case)res.case=f(res.case);if(me.role==='B')res.users=s.users.filter(u=>u.role!=='C').map(pub)}
   return res;
 }
 
 // ---------- Lưu tạm trên máy (mở app hiện dữ liệu ngay) ----------
 let since=0;
 const cacheKey=()=>sess&&sess.user?'qlhs2-cache-'+sess.user.username:'';
-function saveCache(){if(apiUrl&&cacheKey())ls.set(cacheKey(),{cases,types,users,cal,since,at:Date.now()})}
-function loadCache(){const c=cacheKey()&&ls.get(cacheKey());if(c&&c.cases){cases=c.cases;types=c.types||[];users=c.users||[];if(c.cal)cal=c.cal;since=c.since||0;return true}return false}
+function saveCache(){if(apiUrl&&cacheKey())ls.set(cacheKey(),{cases,pres,types,users,cal,since,at:Date.now()})}
+function loadCache(){const c=cacheKey()&&ls.get(cacheKey());if(c&&c.cases){cases=c.cases;pres=c.pres||[];types=c.types||[];users=c.users||[];if(c.cal)cal=c.cal;since=c.since||0;return true}return false}
 function clearCache(){try{Object.keys(localStorage).filter(k=>k.indexOf('qlhs2-cache-')===0).forEach(k=>localStorage.removeItem(k))}catch(e){}}
 
 // ---------- Gọi máy chủ ----------
@@ -687,7 +809,7 @@ async function call(action,data={}){
         if(miss)since=0; // thiếu dữ liệu: lần sau tải lại toàn bộ
         else if(r.now)since=r.now;
       }else{cases=r.cases;if(r.now)since=r.now}
-      types=r.types||types;users=r.users||users;cal=r.cal||cal;saveCache();
+      types=r.types||types;users=r.users||users;cal=r.cal||cal;if(r.pres)pres=r.pres;saveCache();
     }
     return r;
   }catch(e){
@@ -713,7 +835,7 @@ async function doLogin(username,password){
 }
 $('loginForm').onsubmit=e=>{e.preventDefault();const f=e.target,pw=f.password.value;f.password.value='';doLogin(f.username.value.trim(),pw)};
 document.querySelectorAll('[data-demo]').forEach(b=>b.onclick=()=>doLogin(b.dataset.demo,'123'));
-function logout(expired){if(expired!==true&&sess&&apiUrl){const t=sess.token;fetch(apiUrl,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'logout',token:t})}).catch(()=>{})}clearInterval(timer);clearCache();since=0;sess=null;ls.del('qlhs2-sess');ls.del('qlhs2-last');cases=[];types=[];users=[];showLogin();if(expired===true)$('loginErr').textContent='Phiên đăng nhập hết hạn, hãy đăng nhập lại.'}
+function logout(expired){if(expired!==true&&sess&&apiUrl){const t=sess.token;fetch(apiUrl,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'logout',token:t})}).catch(()=>{})}clearInterval(timer);clearCache();since=0;sess=null;ls.del('qlhs2-sess');ls.del('qlhs2-last');cases=[];pres=[];types=[];users=[];showLogin();if(expired===true)$('loginErr').textContent='Phiên đăng nhập hết hạn, hãy đăng nhập lại.'}
 $('outBtn').onclick=logout;
 
 // Tự đăng xuất khi lâu không dùng (bảo vệ dữ liệu nếu mất điện thoại)
@@ -734,7 +856,7 @@ async function start(){
   $('who').textContent=`${u.name} · Tài khoản ${u.role} (${ROLE_NAME[u.role]})`;
   $('modeLine').textContent=apiUrl?'':'Chế độ dùng thử: dữ liệu chỉ lưu trên máy này';
   $('modeLine').hidden=!!apiUrl;
-  cases=[];types=[];users=[];since=0;
+  cases=[];pres=[];types=[];users=[];since=0;
   const had=loadCache();
   render();
   try{await call('list');render()}catch(e){toast(had?'Đang hiện dữ liệu lưu lần trước. '+e.message:e.message)}
@@ -779,6 +901,8 @@ function render(){
   $('fg').innerHTML='<option value="">Tất cả nhóm thủ tục</option>'+groupsOf().map(g=>`<option ${fg===g?'selected':''}>${esc(g)}</option>`).join('');
   $('ft').innerHTML='<option value="">Tất cả thủ tục</option>'+types.filter(t=>!fg||(t.group||'Khác')===fg).map(t=>`<option ${ft===t.name?'selected':''}>${esc(t.name)}</option>`).join('');
   $('repBtn').hidden=role==='A';
+  $('preBtn').hidden=role==='A';
+  preTop();
   $('newBtn').hidden=role==='C';
   const opt=(list,v,all)=>`<option value="">${all}</option>`+list.map(n=>`<option ${v===n?'selected':''}>${esc(n)}</option>`).join('');
   const names=k=>[...new Set(cases.map(c=>str(c[k])).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'vi'));
@@ -886,17 +1010,19 @@ function detail(id){
   dlg.dataset.id=id;
 }
 
-function form(id){
+function form(id,preId){
   const c=id?cases.find(x=>x.id===id):null;
+  // Hồ sơ do bộ phận xử lý bàn giao (đã bổ sung đủ): điền trước họ tên, SĐT, loại hồ sơ và khóa loại hồ sơ
+  const p=preId?preOf(preId):null,base=c||p||{};
   const t0=types[0]||{name:'',days:5};
   open(head(c?'Sửa hồ sơ':'Tiếp nhận hồ sơ',c?'Cập nhật thông tin':'Sau khi lưu, hồ sơ chuyển sang bộ phận xử lý (B)','Hủy',c?'back':'close')+`
   <form class="db" id="f">
    <label>Mã hồ sơ<input name="code" id="fCode" value="${esc(c?c.code:nextCode(cases,today()))}" disabled title="Hệ thống tự cấp"></label>
-   <label>Nhóm thủ tục *<select name="group" ${c?'disabled':''}>${groupsOf().map(g=>`<option ${c&&gOf(c)===g?'selected':''}>${esc(g)}</option>`).join('')}</select></label>
-   <label>Thủ tục *<select name="type" ${c?'disabled':''}></select></label>
-   <label>Họ tên người nộp *<input name="name" required value="${esc(c&&c.name)}" autocomplete="off"></label>
+   <label>Nhóm thủ tục *<select name="group" ${c||p?'disabled':''}>${groupsOf().map(g=>`<option ${base.group&&(c?gOf(c):p.group)===g?'selected':''}>${esc(g)}</option>`).join('')}</select></label>
+   <label>Thủ tục *<select name="type" ${c||p?'disabled':''}></select></label>
+   <label>Họ tên người nộp *<input name="name" required value="${esc(base.name)}" autocomplete="off"></label>
    ${/* hồ sơ cũ chưa có SĐT: không bắt buộc, để sửa được họ tên và ghi chú */''}
-   <label>Số điện thoại ${c&&!cleanPhone(c.phone)?'':'*'}<input name="phone" type="tel" inputmode="tel" ${c&&!cleanPhone(c.phone)?'':'required'} autocomplete="off" placeholder="Ví dụ 0905123456" value="${esc(c&&c.phone)}">${c&&!cleanPhone(c.phone)?'<span class="hint">Hồ sơ cũ chưa có số điện thoại. Nhập được thì tốt, để trống vẫn lưu được.</span>':''}</label>
+   <label>Số điện thoại ${c&&!cleanPhone(c.phone)?'':'*'}<input name="phone" type="tel" inputmode="tel" ${c&&!cleanPhone(c.phone)?'':'required'} autocomplete="off" placeholder="Ví dụ 0905123456" value="${esc(base.phone)}">${c&&!cleanPhone(c.phone)?'<span class="hint">Hồ sơ cũ chưa có số điện thoại. Nhập được thì tốt, để trống vẫn lưu được.</span>':''}</label>
    <div class="row"><label>Ngày tiếp nhận *<input name="received" type="date" required value="${esc(c?c.received:today())}" ${c?'disabled':`min="${addDays(today(),-3)}" max="${today()}"`}></label><label>Hạn trả kết quả<input name="due" type="date" value="${esc(c?c.due:addWorkdays(today(),t0.days,cal))}" disabled></label></div>
    <div class="feeBox" id="feeBox"></div>
    <p class="hint" style="margin:0">${c?'Không đổi được mã hồ sơ, thủ tục, ngày tiếp nhận và hạn trả sau khi tạo.':'Mã hồ sơ tự cấp theo ngày tiếp nhận (số chính thức có khi lưu). Hạn trả tính theo <b>ngày làm việc</b> (trừ thứ Bảy, Chủ nhật, ngày lễ) và không sửa được sau khi lưu. Ngày tiếp nhận lùi tối đa 3 ngày.'}</p>
@@ -908,10 +1034,11 @@ function form(id){
   const f=$('f');
   const showFee=()=>{const t=c||types.find(x=>x.name===f.type.value);$('feeBox').innerHTML=t?`<span>Thu của dân</span><b>${money(t.fee)}</b>${sess.user.role==='B'?`<span>Tiền chi</span><b>${money(t.cost)}</b>`:''}`:''};
   const recalc=()=>{const t=types.find(x=>x.name===f.type.value);if(t&&isYmd(f.received.value)&&!c){f.due.value=addWorkdays(f.received.value,t.days,cal);f.code.value=nextCode(cases,f.received.value)}showFee()};
-  const fillTypes=()=>{const g=f.group.value;f.type.innerHTML=types.filter(t=>(t.group||'Khác')===g).map(t=>`<option ${c&&c.type===t.name?'selected':''}>${esc(t.name)}</option>`).join('')||(c?`<option selected>${esc(c.type)}</option>`:'')};
+  const fillTypes=()=>{const g=f.group.value;f.type.innerHTML=types.filter(t=>(t.group||'Khác')===g).map(t=>`<option ${base.type===t.name?'selected':''}>${esc(t.name)}</option>`).join('')||(base.type?`<option selected>${esc(base.type)}</option>`:'')};
   fillTypes();showFee();
   if(!c){f.group.onchange=()=>{fillTypes();recalc()};f.type.onchange=recalc;f.received.onchange=recalc;recalc()}
   f.onsubmit=async e=>{e.preventDefault();const v=Object.fromEntries(new FormData(f));v.received=c?c.received:f.received.value;v.due=c?c.due:f.due.value;/* ô bị khóa không nằm trong FormData */
+    if(p){v.type=f.type.value;v.preId=p.id}
     if(!c&&!v.type){$('fErr').textContent='Nhóm này chưa có thủ tục. Vào Cài đặt để thêm.';return}
     if(!c||cleanPhone(v.phone)!==cleanPhone(c.phone)){try{v.phone=checkPhone(v.phone)}catch(err){$('fErr').textContent=err.message;f.phone.focus();return}}
     const btn=f.querySelector('[type=submit]');btn.disabled=true;
@@ -974,14 +1101,25 @@ function report(){
   const rows={},order=[];
   const add=(g,t)=>{const k=g+'\u0001'+t;if(!rows[k]){rows[k]={g,t,rec:0,ret:0,late:0,pend:0,fee:0,cost:0};order.push(k)}return rows[k]};
   types.forEach(t=>add(t.group||'Khác',t.name));
-  let pendNow=0,lateNow=0,bs=0;
+  let pendNow=0,lateNow=0,bs=0,dtA=0;
   live().forEach(c=>{
     const r=add(gOf(c),c.type),dn=doneOf(c);
-    if(inR(c.received)){r.rec++;r.fee+=+c.fee||0;r.cost+=+c.cost||0}
+    if(inR(c.received)){r.rec++;r.fee+=+c.fee||0;r.cost+=+c.cost||0;dtA+=revA(c)}
     if(inR(dn)){r.ret++;if(c.due&&dn>c.due)r.late++}
     if(c.status!=='DA_TRA'&&c.received<=Bd){r.pend++}
     if(c.status!=='DA_TRA'){pendNow++;if(late(c))lateNow++}
     c.log.forEach(x=>{if(/^Yêu cầu bổ sung/.test(x.text)&&inR(atToDate(x.at)))bs++});
+  });
+  // Hồ sơ thiếu: tính theo ngày A tiếp nhận (ngày của hồ sơ chính thức) để khớp kỳ với doanh thu A
+  let preN=0,preGot=0,preSpend=0,preFee=0,dtB=0,preNow=0;
+  pres.forEach(p=>{
+    if(p.status==='BS_LAM'||p.status==='BS_CHO'){preNow++;return}
+    if(p.status!=='BS_XONG')return;
+    const cs=cases.find(x=>x.id===p.caseId);
+    if(cs&&cs.deleted)return; // hồ sơ đã xóa tạm thì không tính doanh thu
+    const d0=(cs&&cs.received)||atToDate(p.takenAt);
+    if(!inR(d0))return;
+    preN++;preGot+=+p.got||0;preSpend+=+p.spend||0;preFee+=+p.fee||0;dtB+=revB(p);
   });
   const sum=list=>list.reduce((s,r)=>{['rec','ret','late','pend','fee','cost'].forEach(k=>s[k]+=r[k]);return s},{rec:0,ret:0,late:0,pend:0,fee:0,cost:0});
   const all=order.map(k=>rows[k]),T=sum(all);
@@ -995,16 +1133,119 @@ function report(){
    <div class="rp-mode">${[['day','Theo ngày'],['week','Theo tuần'],['range','Khoảng ngày']].map(([k,l])=>`<button data-a="rpMode" data-k="${k}" class="${rp.mode===k?'on':''}">${l}</button>`).join('')}</div>
    ${rp.mode==='range'?`<div class="rp-range"><label>Từ ngày<input type="date" id="rpA" value="${A}"></label><label>Đến ngày<input type="date" id="rpB" value="${Bd}"></label></div><button class="b2" data-a="rpApply">Xem báo cáo</button>`
    :`<div class="rp-nav"><button data-a="rpStep" data-k="-1" aria-label="Kỳ trước">‹ Trước</button><span class="lbl">${lbl}</span><button data-a="rpStep" data-k="1" aria-label="Kỳ sau">Sau ›</button></div>`}
-   <h3 style="font-size:16px">Tiền (theo ngày tiếp nhận)</h3>
+   <h3 style="font-size:16px">Tiền theo bảng giá thủ tục (theo ngày tiếp nhận)</h3>
    <div class="kpi"><div class="m"><span>Tổng nhận</span><b>${money(T.fee)}</b></div><div><span>Tổng chi</span><b>${money(T.cost)}</b></div><div class="m"><span>Chênh lệch</span><b>${money(T.fee-T.cost)}</b></div></div>
+   <h3 style="font-size:16px">Doanh thu theo bộ phận</h3>
+   <div class="kpi"><div class="m"><span>Doanh thu A (tiếp nhận &amp; trả)</span><b>${money(dtA)}</b></div>
+    <div class="m"><span>Doanh thu B (hồ sơ thiếu)</span><b>${money(dtB)}</b></div>
+    <div><span>Tổng hai bộ phận</span><b>${money(dtA+dtB)}</b></div></div>
+   <h3 style="font-size:16px">Hồ sơ thiếu (B nhận bổ sung)</h3>
+   <div class="kpi"><div><span>Thành hồ sơ trong kỳ</span><b>${preN}</b></div><div><span>Tiền nhận của dân</span><b>${money(preGot)}</b></div>
+    <div><span>Thực chi bổ sung</span><b>${money(preSpend)}</b></div><div><span>Phí thủ tục (của A)</span><b>${money(preFee)}</b></div>
+    <div class="m"><span>Doanh thu B</span><b>${money(dtB)}</b></div><div><span>Đang bổ sung (hiện tại)</span><b>${preNow}</b></div></div>
    <h3 style="font-size:16px">Hồ sơ</h3>
    <div class="kpi"><div><span>Tiếp nhận trong kỳ</span><b>${T.rec}</b></div><div><span>Đã trả trong kỳ</span><b>${T.ret}</b></div><div><span>Đúng hạn / trễ hạn</span><b>${ontime} / ${T.late}</b></div>
    <div><span>Yêu cầu bổ sung</span><b>${bs}</b></div><div><span>Đang giải quyết (hiện tại)</span><b>${pendNow}</b></div><div class="w"><span>Quá hạn (hiện tại)</span><b>${lateNow}</b></div></div>
    <h3 style="font-size:16px">Chi tiết theo nhóm và thủ tục</h3>
    <div class="rscroll"><table class="rtab"><thead><tr><th>Nhóm / thủ tục</th><th>Tiếp nhận</th><th>Đã trả</th><th>Trễ hạn</th><th>Tồn đến cuối kỳ</th><th>Nhận</th><th>Chi</th><th>Chênh lệch</th></tr></thead>
    <tbody>${body}${line(T,'Tổng cộng','tot')}</tbody></table></div>
-   <p class="hint" style="margin:0">Tiền nhận, tiền chi tính theo hồ sơ tiếp nhận trong kỳ. "Tồn đến cuối kỳ" là hồ sơ nhận đến hết kỳ và hiện vẫn chưa trả. Thủ tục không có hồ sơ được ẩn.</p>
+   <p class="hint" style="margin:0">Doanh thu A = phí thủ tục − tiền chi của mọi hồ sơ tiếp nhận trong kỳ. Doanh thu B = tiền nhận của dân − thực chi bổ sung − phí thủ tục của hồ sơ thiếu, tính theo ngày bộ phận tiếp nhận nhận hồ sơ. Tiền nhận, tiền chi tính theo hồ sơ tiếp nhận trong kỳ. "Tồn đến cuối kỳ" là hồ sơ nhận đến hết kỳ và hiện vẫn chưa trả. Thủ tục không có hồ sơ được ẩn.</p>
   </div>`);
+}
+// ---------- Hồ sơ thiếu (B nhận hồ sơ chưa đủ giấy tờ, tự đi bổ sung) ----------
+const preOf=id=>pres.find(p=>p.id===id);
+const preWait=()=>pres.filter(p=>p.status==='BS_CHO');
+const preDoing=()=>pres.filter(p=>p.status==='BS_LAM');
+let pfil='live';
+// Phần hiện ngay trên trang danh sách: A thấy hồ sơ đã đủ chờ tiếp nhận, B/C thấy số hồ sơ thiếu đang theo dõi
+function preTop(){
+  const box=$('preTop'),role=sess.user.role,w=preWait();
+  if(role==='A'){
+    box.innerHTML=w.length?`<div class="pretop"><h3>Hồ sơ chờ tiếp nhận<b>${w.length}</b></h3>
+     <p>Hồ sơ đã đủ giấy tờ, bộ phận xử lý bàn giao để tiếp nhận. Bấm để tiếp nhận và cấp mã hồ sơ.</p>
+     ${w.map(p=>`<button class="prow" data-take="${esc(p.id)}"><div><b>${esc(p.name)}</b><span>${esc(p.group||'')} · ${esc(p.type)} · ${esc(p.phone)||'—'}</span></div><em>Tiếp nhận</em></button>`).join('')}</div>`:'';
+    return;
+  }
+  const n=preDoing().length+w.length;
+  box.innerHTML=n?`<div class="pretop"><h3>Hồ sơ thiếu đang theo dõi<b>${n}</b></h3>
+   <p>${preDoing().length} hồ sơ đang bổ sung · ${w.length} hồ sơ chờ bộ phận tiếp nhận.</p>
+   <button class="b2" data-open="pre">Mở danh sách hồ sơ thiếu</button></div>`:'';
+}
+const preStats=list=>list.reduce((s,p)=>{s.n++;s.got+=+p.got||0;s.spend+=+p.spend||0;s.fee+=+p.fee||0;s.rev+=revB(p);return s},{n:0,got:0,spend:0,fee:0,rev:0});
+function preScreen(){
+  const role=sess.user.role;
+  const K=[['live','Đang theo dõi'],['BS_LAM','Đang bổ sung'],['BS_CHO','Chờ A tiếp nhận'],['BS_XONG','Đã thành hồ sơ'],['BS_HUY','Đã hủy'],['all','Tất cả']];
+  const cnt={live:preDoing().length+preWait().length,all:pres.length};
+  if(pfil==='live'&&!cnt.live&&pres.length)pfil='all'; // hết hồ sơ đang theo dõi thì hiện tất cả
+  Object.keys(PRE_STATUS).forEach(k=>cnt[k]=pres.filter(p=>p.status===k).length);
+  const rows=pres.filter(p=>pfil==='all'||(pfil==='live'?(p.status==='BS_LAM'||p.status==='BS_CHO'):p.status===pfil));
+  const S=preStats(pres.filter(p=>p.status==='BS_XONG'));
+  const row=p=>{const st=PRE_STATUS[p.status]||{label:p.status,cls:'done'};
+    return `<button class="prow" data-pre="${esc(p.id)}"><div><b>${esc(p.name)}</b>
+     <span>${esc(p.group||'')} · ${esc(p.type)}${p.caseCode?' · '+esc(p.caseCode):''}</span>
+     <span>Nhận ${money(p.got)} · thực chi ${money(p.spend)} · phí ${money(p.fee)} → doanh thu B <b class="ok">${money(revB(p))}</b></span></div>
+     <span class="pill p-${st.cls}">${st.label}</span></button>`};
+  open(head('Hồ sơ thiếu','Hồ sơ chưa đủ giấy tờ do bộ phận xử lý (B) nhận và tự bổ sung')+`<div class="db">
+   ${role==='B'?`<button class="b1" data-a="preNew">+ Nhận hồ sơ thiếu</button>`:''}
+   <div class="chips" style="margin:0;padding:0">${K.map(([k,l])=>`<button class="chip ${pfil===k?'on':''}" data-pf="${k}">${l}<b>${cnt[k]||0}</b></button>`).join('')}</div>
+   <div class="kpi"><div><span>Đã thành hồ sơ</span><b>${S.n}</b></div><div><span>Tiền nhận của dân</span><b>${money(S.got)}</b></div>
+    <div><span>Thực chi bổ sung</span><b>${money(S.spend)}</b></div><div><span>Phí thủ tục (của A)</span><b>${money(S.fee)}</b></div>
+    <div class="m" style="grid-column:1/-1"><span>Doanh thu B từ hồ sơ thiếu (tất cả thời gian)</span><b>${money(S.rev)}</b></div></div>
+   <div class="ulist">${rows.length?rows.map(row).join(''):'<div class="empty">Chưa có hồ sơ thiếu nào.</div>'}</div>
+   <p class="hint" style="margin:0">Doanh thu B = tiền nhận của dân − tiền thực chi bổ sung − phí thủ tục (phần của A). Xem theo kỳ trong Báo cáo.</p>
+  </div>`);
+  dlg.dataset.id='';dlg.dataset.preid='';
+}
+function preDetail(id){
+  const p=preOf(id);if(!p)return preScreen();
+  const role=sess.user.role,st=PRE_STATUS[p.status]||{label:p.status,cls:'done'};
+  const acts=Object.keys(PRE_FLOW).filter(k=>canPre(role,k,p));
+  open(head(esc(p.name),esc(p.group||'')+' · '+esc(p.type),'Quay lại','preList')+`<div class="db">
+   <div><span class="pill p-${st.cls}">${st.label}</span>${p.caseCode?` <span class="pill p-done">Mã hồ sơ: ${esc(p.caseCode)}</span>`:''}</div>
+   <div class="info">
+    <div><span>Số điện thoại</span>${esc(p.phone)||'—'}</div><div><span>Người nhận</span>${esc(p.createdBy)}</div>
+    <div><span>Lúc nhận</span>${esc(p.createdAt)}</div><div><span>Tiền nhận của dân</span>${money(p.got)}</div>
+    <div><span>Tiền thực chi bổ sung</span>${money(p.spend)}</div><div><span>Phí thủ tục (của A)</span>${money(p.fee)}</div>
+    <div style="grid-column:1/-1"><span>Doanh thu B (nhận − thực chi − phí)</span><b>${money(revB(p))}</b></div>
+    ${p.note?`<div style="grid-column:1/-1"><span>Ghi chú</span>${esc(p.note)}</div>`:''}
+   </div>
+   ${role==='B'?`<div class="acts"><h3>${acts.length?'Thao tác của bạn':'Hồ sơ thiếu đã kết thúc'}</h3>
+    <textarea id="pnote" placeholder="Nội dung / lý do (bắt buộc khi hủy)" aria-label="Nội dung"></textarea>
+    <div class="row">${acts.map(k=>`<button class="${PRE_FLOW[k].danger?'b3':PRE_FLOW[k].main?'b1':'b2'}" data-a="preAct" data-k="${k}">${PRE_FLOW[k].label}</button>`).join('')}<button class="b2" data-a="preAct" data-k="ghichu">Thêm ghi chú</button></div></div>
+    ${p.status==='BS_LAM'||p.status==='BS_CHO'?`<div class="row"><button class="b2" data-a="preEdit">Sửa thông tin / số tiền</button></div>`:''}`:`<div class="acts"><h3>Tài khoản giám sát: chỉ xem</h3></div>`}
+   <div><h3 style="font-size:17px;margin-bottom:8px">Lịch sử</h3><div class="log">${(p.log||[]).slice().reverse().map(x=>`<div><time>${esc(x.at)} · ${esc(x.by)}</time>${esc(x.text)}</div>`).join('')}</div></div>
+  </div>`);
+  dlg.dataset.preid=id;
+}
+function preForm(id){
+  const p=id?preOf(id):null;
+  open(head(p?'Sửa hồ sơ thiếu':'Nhận hồ sơ thiếu',p?'Mọi thay đổi số tiền đều ghi vào lịch sử':'Hồ sơ chưa đủ giấy tờ, B nhận và tự đi bổ sung','Quay lại',p?'preBack':'preList')+`
+  <form class="db" id="pf">
+   <label>Nhóm thủ tục *<select name="group" ${p?'disabled':''}>${groupsOf().map(g=>`<option ${p&&p.group===g?'selected':''}>${esc(g)}</option>`).join('')}</select></label>
+   <label>Loại hồ sơ *<select name="type" ${p?'disabled':''}></select></label>
+   <label>Họ tên người nộp *<input name="name" required value="${esc(p&&p.name)}" autocomplete="off"></label>
+   <label>Số điện thoại *<input name="phone" type="tel" inputmode="tel" required autocomplete="off" placeholder="Ví dụ 0905123456" value="${esc(p&&p.phone)}"></label>
+   <div class="row"><label>Tiền nhận của dân (nghìn đồng) *<input name="got" inputmode="decimal" required value="${esc(p?p.got:'')}" placeholder="Ví dụ 1000 = 1.000.000đ"></label>
+   <label>Tiền thực chi bổ sung (nghìn đồng)<input name="spend" inputmode="decimal" value="${esc(p?p.spend:0)}" placeholder="Ví dụ 500"></label></div>
+   <div class="feeBox" id="pfeeBox"></div>
+   <label>Ghi chú (giấy tờ còn thiếu, hẹn trả…)<textarea name="note">${esc(p&&p.note)}</textarea></label>
+   <p class="hint" style="margin:0">Hồ sơ thiếu chưa có mã và chưa có hạn trả. Khi bổ sung đủ, bấm bàn giao để bộ phận tiếp nhận (A) nhận hồ sơ: lúc đó hệ thống mới cấp mã và tính hạn trả.</p>
+   <div class="err" id="pErr"></div>
+   <button class="b1" type="submit">${p?'Lưu thay đổi':'Lưu hồ sơ thiếu'}</button>
+  </form>`);
+  const f=$('pf');
+  const fill=()=>{const g=f.group.value;f.type.innerHTML=types.filter(t=>(t.group||'Khác')===g).map(t=>`<option ${p&&p.type===t.name?'selected':''}>${esc(t.name)}</option>`).join('')||(p?`<option selected>${esc(p.type)}</option>`:'')};
+  const show=()=>{const t=types.find(x=>x.name===f.type.value)||{fee:p?p.fee:0,cost:0};
+    const got=parseFloat(String(f.got.value||'').replace(',','.'))||0,sp=parseFloat(String(f.spend.value||'').replace(',','.'))||0;
+    $('pfeeBox').innerHTML=`<span>Phí thủ tục (vào doanh thu A)</span><b>${money(t.fee)}</b><span>Tiền chi của thủ tục</span><b>${money(t.cost)}</b><span>Doanh thu B dự kiến</span><b>${money(got-sp-(+t.fee||0))}</b>`};
+  fill();show();
+  f.group.onchange=()=>{fill();show()};f.type.onchange=show;f.got.oninput=show;f.spend.oninput=show;
+  f.onsubmit=async e=>{e.preventDefault();
+    const v={name:f.name.value.trim(),phone:f.phone.value.trim(),type:f.type.value,got:f.got.value,spend:f.spend.value,note:f.note.value};
+    const btn=f.querySelector('[type=submit]');btn.disabled=true;
+    try{if(p){v.id=p.id;const r=await call('updatePre',v);toast('Đã lưu hồ sơ thiếu');preDetail(p.id)}
+      else{const r=await call('addPre',v);toast('Đã lưu hồ sơ thiếu, đang bổ sung');render();preDetail((r.pre||{}).id)}}
+    catch(err){$('pErr').textContent=err.message;btn.disabled=false}};
 }
 function userForm(un){
   const u=users.find(x=>x.username===un);
@@ -1032,6 +1273,10 @@ $('setBtn').onclick=()=>{navOn('setBtn');settings()};
 $('navList').onclick=()=>{if(dlg.open)dlg.close();navOn('navList');window.scrollTo({top:0,behavior:'smooth'})};
 dlg.addEventListener('close',()=>navOn('navList'));
 $('repBtn').onclick=()=>{navOn('repBtn');rpSet(rp.mode||'week');report()};
+const openPre=()=>{navOn('preBtn');preScreen()};
+$('preBtn').onclick=()=>{pfil='live';openPre()};
+$('preTop').onclick=e=>{const t=e.target.closest('[data-take]');if(t)return form(null,t.dataset.take);
+  if(e.target.closest('[data-open]')){pfil='live';openPre()}};
 $('newBtn').onclick=()=>form();
 
 function copy(text,msg){
@@ -1061,6 +1306,8 @@ async function searchArchive(){
 }
 
 dlg.addEventListener('click',async e=>{
+  const pb=e.target.closest('[data-pre]');if(pb)return preDetail(pb.dataset.pre);
+  const pc=e.target.closest('[data-pf]');if(pc){pfil=pc.dataset.pf;return preScreen()}
   const b=e.target.closest('[data-a]');if(!b)return;
   const a=b.dataset.a,id=dlg.dataset.id;
   try{
@@ -1068,6 +1315,16 @@ dlg.addEventListener('click',async e=>{
     if(a==='back')return detail(id);
     if(a==='settings')return settings();
     if(a==='edit')return form(id);
+    if(a==='preList')return preScreen();
+    if(a==='preBack')return preDetail(dlg.dataset.preid);
+    if(a==='preNew')return preForm();
+    if(a==='preEdit')return preForm(dlg.dataset.preid);
+    if(a==='preAct'){const note=($('pnote')||{}).value||'',k=b.dataset.k,pid=dlg.dataset.preid;
+      if(k==='huy'&&!note.trim())throw new Error('Nhập lý do hủy vào ô Nội dung phía trên');
+      if(k==='huy'&&!sure(b,'phuy'+pid,'Bấm lần nữa để hủy'))return;
+      b.disabled=true;await call('actPre',{id:pid,act:k,note});
+      toast(k==='ghichu'?'Đã thêm ghi chú':k==='huy'?'Đã hủy hồ sơ thiếu':'Đã cập nhật hồ sơ thiếu');
+      render();preDetail(pid);return}
     if(a==='act'){const note=($('note')||{}).value||'',k=b.dataset.k;
       optimistic(id,()=>coreAct(cases,sess.user,{id,act:k,note},now()),'act',{id,act:k,note},
         c=>k==='ghichu'?'Đã thêm ghi chú':'Đã chuyển: '+STATUS[c.status].label,true);return}
