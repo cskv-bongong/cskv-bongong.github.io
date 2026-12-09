@@ -747,7 +747,9 @@ function newReq_(u, dev) {
   // mỗi tài khoản chỉ giữ 3 yêu cầu đang chờ, cái cũ nhất bị bỏ
   mine.sort(function (a, b) { return a.t - b.t; });
   while (mine.length >= 3) p.deleteProperty(mine.shift().k);
-  var rid = Utilities.getUuid(), code = String(Math.floor(Math.random() * 900000) + 100000);
+  // mã 6 số lấy từ bộ sinh ngẫu nhiên của Google (getUuid) chứ không dùng Math.random
+  var rid = Utilities.getUuid(), raw = Utilities.getUuid().replace(/[^0-9]/g, '') + '000000';
+  var code = String(100000 + (Number(raw.slice(0, 9)) % 900000));
   p.setProperty('lr_' + rid, JSON.stringify({username: u.username, name: u.name, role: u.role, code: code,
     dev: dev.id, devName: dev.name, at: nowStr_(), t: Date.now(), exp: Date.now() + CHO_PHUT * 60000, state: 'cho'}));
   logLogin_(u.username, 'Chờ xác nhận đăng nhập máy tính', 'Mã ' + code + (dev.name ? ' – ' + dev.name : ''), u.role);

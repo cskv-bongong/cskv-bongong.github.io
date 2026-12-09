@@ -756,7 +756,10 @@ const IS_PHONE=(()=>{const ua=navigator.userAgent||'';
   if(window.Capacitor)return true;
   return /Android/i.test(ua)&&/;\s*wv\)/.test(ua)})();
 const devId=()=>{let d=ls.get('qlhs2-dev');
-  if(typeof d!=='string'||d.length<16){d=(crypto&&crypto.randomUUID?crypto.randomUUID():'d'+Date.now()+'-'+Math.random().toString(36).slice(2)+Math.random().toString(36).slice(2));ls.set('qlhs2-dev',d)}
+  if(typeof d!=='string'||d.length<16){const c=window.crypto;
+    d=c&&c.randomUUID?c.randomUUID():c&&c.getRandomValues?[...c.getRandomValues(new Uint8Array(16))].map(x=>x.toString(16).padStart(2,'0')).join(''):'';
+    if(!d)return ''; // máy không có bộ sinh số ngẫu nhiên an toàn: không tự đặt mã thiết bị đoán được
+    ls.set('qlhs2-dev',d)}
   return d};
 const devName=()=>{const ua=navigator.userAgent||'';
   const os=/Android/i.test(ua)?'Android':/iPhone|iPad|iPod/i.test(ua)?'iPhone':/Windows/i.test(ua)?'Windows':/Mac OS X|Macintosh/i.test(ua)?'macOS':/Linux/i.test(ua)?'Linux':'Khong ro';
