@@ -937,7 +937,7 @@ function askReq(){
   if(!sess||!reqs.length)return;
   if(dlg.open&&dlg.dataset.req!=='1')return; // đang mở hộp khác thì để lần sau
   const r=reqs[0];
-  openDlg(`<div class="db"><div class="dh"><div><h2>Có người đăng nhập từ máy tính</h2><p>${esc(r.at||'')}</p></div></div>
+  openDlg(head('Có người đăng nhập từ máy tính',esc(r.at||''),'Để sau','close')+`<div class="db">
    <div class="code">${esc(r.code)}</div>
    <p>Tài khoản <b>${esc(r.name||r.username)}</b>${r.mine?'':' ('+esc(r.username)+')'} vừa nhập đúng mật khẩu trên <b>${esc(r.devName||'một máy tính')}</b> và đang chờ xác nhận.</p>
    <p class="hint">Nếu đúng là bạn đang ngồi ở máy tính đó và màn hình máy tính hiện đúng mã <b>${esc(r.code)}</b> thì bấm Đồng ý. Nếu không phải, bấm Từ chối rồi đổi mật khẩu ngay.</p>
