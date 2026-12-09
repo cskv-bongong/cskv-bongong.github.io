@@ -797,7 +797,9 @@ const diff=(a,b)=>{const p=s=>{const [y,m,d]=s.split('-').map(Number);return new
 const vnRaw=s=>s?String(s).split('-').reverse().join('/'):'';
 const vn=s=>esc(vnRaw(s)); // luôn lọc khi in ra màn hình (chống chèn mã)
 const now=()=>{const d=new Date();return pad(d.getHours())+':'+pad(d.getMinutes())+' '+pad(d.getDate())+'/'+pad(d.getMonth()+1)+'/'+d.getFullYear()};
-const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// Lọc ký tự đặc biệt trước khi in ra HTML. Viết thành chuỗi replace riêng từng ký tự
+// (& trước tiên) để công cụ quét bảo mật CodeQL nhận ra đây là hàm lọc.
+const esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 const $=id=>document.getElementById(id);
 const ls={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
 
