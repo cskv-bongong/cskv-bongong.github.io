@@ -1321,7 +1321,7 @@ function report(){
   const ontime=T.ret-T.late;
   openDlg(head('Báo cáo thống kê',lbl)+`<div class="db">
    <div class="rp-mode">${[['day','Theo ngày'],['week','Theo tuần'],['range','Khoảng ngày']].map(([k,l])=>`<button data-a="rpMode" data-k="${k}" class="${rp.mode===k?'on':''}">${l}</button>`).join('')}</div>
-   ${rp.mode==='range'?`<div class="rp-range"><label>Từ ngày (ngày/tháng/năm)<input type="date" id="rpA" value="${A}"></label><label>Đến ngày (ngày/tháng/năm)<input type="date" id="rpB" value="${Bd}"></label></div><button class="b2" data-a="rpApply">Xem báo cáo</button>`
+   ${rp.mode==='range'?`<div class="rp-range"><label>Từ ngày (ngày/tháng/năm)<input type="date" id="rpA" value="${esc(A)}"></label><label>Đến ngày (ngày/tháng/năm)<input type="date" id="rpB" value="${esc(Bd)}"></label></div><button class="b2" data-a="rpApply">Xem báo cáo</button>`
    :`<div class="rp-nav"><button data-a="rpStep" data-k="-1" aria-label="Kỳ trước">‹ Trước</button><span class="lbl">${lbl}</span><button data-a="rpStep" data-k="1" aria-label="Kỳ sau">Sau ›</button></div>`}
    <h3 style="font-size:16px">Tiền theo bảng giá thủ tục (theo ngày tiếp nhận)</h3>
    <div class="kpi"><div class="m"><span>Tổng nhận</span><b>${money(T.fee)}</b></div><div><span>Tổng chi</span><b>${money(T.cost)}</b></div><div class="m"><span>Chênh lệch</span><b>${money(T.fee-T.cost)}</b></div></div>
