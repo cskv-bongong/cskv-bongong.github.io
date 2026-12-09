@@ -64,6 +64,7 @@ label{display:grid;gap:5px;font-size:14px;font-weight:500}
 .demo .row{display:flex;gap:8px;flex-wrap:wrap}.demo .row>*{flex:1 1 100px;padding:8px;line-height:1.3}
 .err{color:var(--warn);font-size:14px;min-height:1.2em}
 .hint{font-size:13px;color:var(--mut)}
+.code{font:700 32px/1.1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:8px;text-align:center;color:var(--acc);background:light-dark(#eaf2ff,#16263d);border:1px solid var(--line);border-radius:14px;padding:14px 8px}
 </style>
 <section class="login" id="loginView" hidden>
   <div class="brand"><div class="logo"><svg class="i"><use href="#ic-folder"/></svg></div><h1>Hồ sơ</h1><p>Theo dõi tiếp nhận và xử lý hồ sơ</p></div>
@@ -79,6 +80,7 @@ label{display:grid;gap:5px;font-size:14px;font-weight:500}
     </div>
     <button type="button" class="b2" id="apiBtn">Cài đặt máy chủ</button>
   </form>
+  <div class="lbox" id="waitBox" hidden></div>
 </section>
 
 <div id="appView" hidden>
@@ -747,10 +749,29 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const $=id=>document.getElementById(id);
 const ls={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
 
+// ---------- Thiết bị: mỗi tài khoản chỉ đăng nhập trên 1 điện thoại ----------
+// Chỉ bản app APK (WebView Android / Capacitor) được tính là điện thoại.
+// Mở bằng trình duyệt — kể cả trên điện thoại — đều tính là máy tính và phải xin điện thoại xác nhận.
+const IS_PHONE=(()=>{const ua=navigator.userAgent||'';
+  if(window.Capacitor)return true;
+  return /Android/i.test(ua)&&/;\s*wv\)/.test(ua)})();
+const devId=()=>{let d=ls.get('qlhs2-dev');
+  if(typeof d!=='string'||d.length<16){const c=window.crypto;
+    d=c&&c.randomUUID?c.randomUUID():c&&c.getRandomValues?[...c.getRandomValues(new Uint8Array(16))].map(x=>x.toString(16).padStart(2,'0')).join(''):'';
+    if(!d)return ''; // máy không có bộ sinh số ngẫu nhiên an toàn: không tự đặt mã thiết bị đoán được
+    ls.set('qlhs2-dev',d)}
+  return d};
+const devName=()=>{const ua=navigator.userAgent||'';
+  const os=/Android/i.test(ua)?'Android':/iPhone|iPad|iPod/i.test(ua)?'iPhone':/Windows/i.test(ua)?'Windows':/Mac OS X|Macintosh/i.test(ua)?'macOS':/Linux/i.test(ua)?'Linux':'Khong ro';
+  const br=IS_PHONE?'App':/Edg\//.test(ua)?'Edge':/OPR\/|Opera/.test(ua)?'Opera':/Chrome\//.test(ua)?'Chrome':/Firefox\//.test(ua)?'Firefox':/Safari\//.test(ua)?'Safari':'Trinh duyet';
+  return os+(IS_PHONE?' · App':' · '+br)};
+const DEV=()=>({id:devId(),kind:IS_PHONE?'dt':'may',name:devName()});
+
 const FIXED_API=window.QLHS_API||'';
 let apiUrl=FIXED_API||ls.get('qlhs2-api')||'';
 let sess=ls.get('qlhs2-sess');
 let cases=[],pres=[],types=[],users=[],cal=JSON.parse(JSON.stringify(LICH_MAC_DINH));
+let devs=[],reqs=[]; // devs: điện thoại đã gắn của từng tài khoản (chỉ B thấy); reqs: yêu cầu đăng nhập máy tính đang chờ
 let filter='todo',q='',ft='',fg='';
 let fd={k:'received',a:'',b:'',by:'',as:''}; // lọc theo ngày và người
 const groupsOf=()=>{const g=[];types.forEach(t=>{const n=t.group||'Khác';if(g.indexOf(n)<0)g.push(n)});return g};
@@ -845,7 +866,7 @@ async function call(action,data={}){
     let r;
     if(!apiUrl){r=JSON.parse(JSON.stringify(demo(action,data)))}
     else{
-      const body=Object.assign({action,token:sess&&sess.token},action==='login'?{}:{since:since||0},data);
+      const body=Object.assign({action,token:sess&&sess.token,device:DEV()},action==='login'?{}:{since:since||0},data);
       const resp=await fetch(apiUrl,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body)});
       r=await resp.json();
       if(!r.ok){if(r.auth){logout(true)}throw new Error(r.error||'Lỗi máy chủ')}
@@ -860,6 +881,8 @@ async function call(action,data={}){
       }else{cases=r.cases;if(r.now)since=r.now}
       types=r.types||types;users=r.users||users;cal=r.cal||cal;if(r.pres)pres=r.pres;saveCache();
     }
+    if(r.devs)devs=r.devs;
+    if(r.reqs){reqs=r.reqs;if(reqs.length)setTimeout(askReq,0)}
     return r;
   }catch(e){
     if(e instanceof TypeError||e.name==='SyntaxError')throw new Error('Không kết nối được máy chủ. Kiểm tra mạng hoặc địa chỉ máy chủ.');
@@ -878,13 +901,56 @@ function showLogin(){
 }
 async function doLogin(username,password){
   $('loginErr').textContent='';$('loginBtn').disabled=true;
-  try{const r=await call('login',{username,password});sess={token:r.token,user:r.user};ls.set('qlhs2-sess',sess);await start()}
+  try{const r=await call('login',{username,password});
+    if(r.pending)return waitApprove(r.pending,username);
+    sess={token:r.token,user:r.user};ls.set('qlhs2-sess',sess);await start()}
   catch(e){$('loginErr').textContent=e.message}
   finally{$('loginBtn').disabled=false}
 }
+// ---------- Máy tính: chờ điện thoại xác nhận ----------
+const post=async body=>{const resp=await fetch(apiUrl,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body)});return resp.json()};
+let waitT=null;
+function waitStop(){clearInterval(waitT);waitT=null;$('waitBox').hidden=true;$('waitBox').innerHTML='';$('loginForm').hidden=false}
+function waitApprove(pd,username){
+  const box=$('waitBox');let left=pd.wait||300,n=0;
+  $('loginForm').hidden=true;box.hidden=false;
+  const draw=()=>{box.innerHTML=`<p>Đăng nhập từ máy tính cần điện thoại xác nhận</p>
+   <div class="code">${esc(pd.code)}</div>
+   <p class="hint">Mở app <b>Hồ sơ</b> trên điện thoại đã gắn với tài khoản <b>${esc(username)}</b>. App sẽ hiện yêu cầu này; xem đúng mã <b>${esc(pd.code)}</b> rồi bấm <b>Đồng ý</b>.</p>
+   <p class="hint">Còn ${Math.floor(left/60)}:${pad(left%60)} để xác nhận. Màn hình này tự vào khi điện thoại đã đồng ý.</p>
+   <button class="b2" type="button" data-wait="huy">Hủy, quay lại đăng nhập</button>`;};
+  draw();
+  box.onclick=e=>{if(e.target.closest('[data-wait]')){waitStop();$('loginErr').textContent=''}};
+  const stop=m=>{waitStop();$('loginErr').textContent=m};
+  waitT=setInterval(async()=>{
+    left=Math.max(0,left-1);n++;
+    if(!left)return stop('Yêu cầu đăng nhập đã quá hạn chờ, hãy đăng nhập lại.');
+    if(n%4){draw();return}
+    try{const r=await post({action:'loginCheck',rid:pd.rid,device:DEV()});
+      if(r.state==='duyet'){waitStop();sess={token:r.token,user:r.user};ls.set('qlhs2-sess',sess);return start()}
+      if(r.state==='tuchoi')return stop('Yêu cầu đăng nhập đã bị từ chối trên điện thoại.');
+      if(r.state==='hethan')return stop('Yêu cầu đăng nhập không còn hiệu lực, hãy đăng nhập lại.');
+      if(r.left!=null)left=r.left;
+    }catch(e){}
+    draw();
+  },1000);
+}
+// ---------- Điện thoại: xác nhận cho máy tính ----------
+function askReq(){
+  if(!sess||!reqs.length)return;
+  if(dlg.open&&dlg.dataset.req!=='1')return; // đang mở hộp khác thì để lần sau
+  const r=reqs[0];
+  openDlg(head('Có người đăng nhập từ máy tính',esc(r.at||''),'Để sau','close')+`<div class="db">
+   <div class="code">${esc(r.code)}</div>
+   <p>Tài khoản <b>${esc(r.name||r.username)}</b>${r.mine?'':' ('+esc(r.username)+')'} vừa nhập đúng mật khẩu trên <b>${esc(r.devName||'một máy tính')}</b> và đang chờ xác nhận.</p>
+   <p class="hint">Nếu đúng là bạn đang ngồi ở máy tính đó và màn hình máy tính hiện đúng mã <b>${esc(r.code)}</b> thì bấm Đồng ý. Nếu không phải, bấm Từ chối rồi đổi mật khẩu ngay.</p>
+   <p class="hint">Yêu cầu chỉ có hiệu lực khoảng ${Math.max(1,Math.round((r.left||0)/60))} phút nữa.</p>
+   <div class="row"><button class="b3" data-a="reqNo" data-rid="${esc(r.rid)}">Từ chối</button><button class="b1" data-a="reqYes" data-rid="${esc(r.rid)}">Đồng ý</button></div></div>`);
+  dlg.dataset.req='1';
+}
 $('loginForm').onsubmit=e=>{e.preventDefault();const f=e.target,pw=f.password.value;f.password.value='';doLogin(f.username.value.trim(),pw)};
 document.querySelectorAll('[data-demo]').forEach(b=>b.onclick=()=>doLogin(b.dataset.demo,'123'));
-function logout(expired){if(expired!==true&&sess&&apiUrl){const t=sess.token;fetch(apiUrl,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'logout',token:t})}).catch(()=>{})}clearInterval(timer);clearCache();since=0;sess=null;ls.del('qlhs2-sess');ls.del('qlhs2-last');cases=[];pres=[];types=[];users=[];showLogin();if(expired===true)$('loginErr').textContent='Phiên đăng nhập hết hạn, hãy đăng nhập lại.'}
+function logout(expired){waitStop();reqs=[];devs=[];if(expired!==true&&sess&&apiUrl){const t=sess.token;fetch(apiUrl,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'logout',token:t})}).catch(()=>{})}clearInterval(timer);clearCache();since=0;sess=null;ls.del('qlhs2-sess');ls.del('qlhs2-last');cases=[];pres=[];types=[];users=[];showLogin();if(expired===true)$('loginErr').textContent='Phiên đăng nhập hết hạn, hãy đăng nhập lại.'}
 $('outBtn').onclick=logout;
 
 // Tự đăng xuất khi lâu không dùng (bảo vệ dữ liệu nếu mất điện thoại)
@@ -893,7 +959,7 @@ let lastTouch=0;
 const touch=()=>{if(sess&&apiUrl&&Date.now()-lastTouch>60000){lastTouch=Date.now();ls.set('qlhs2-last',lastTouch)}};
 function idleOut(){const t=ls.get('qlhs2-last');if(sess&&apiUrl&&t&&Date.now()-t>IDLE_H*36e5){logout();$('loginErr').textContent='Đã tự đăng xuất do không dùng quá '+IDLE_H+' giờ. Hãy đăng nhập lại.';return true}return false}
 ['click','keydown','touchstart'].forEach(ev=>document.addEventListener(ev,touch,{passive:true}));
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)idleOut()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!idleOut()&&sess&&apiUrl&&!dlg.open)call('list').then(render).catch(()=>{})});
 
 let timer=null;
 async function start(){
@@ -1118,7 +1184,10 @@ function settings(){
   const role=sess.user.role;
   openDlg(head('Cài đặt',esc(sess.user.name)+' · Tài khoản '+role)+`<div class="db">
    ${role==='B'?`<h3 style="font-size:17px">Tài khoản người dùng</h3>
-   <div class="ulist">${users.map(u=>`<div class="urow"><div><b>${esc(u.name)}</b><div class="hint">${esc(u.username)} · Tài khoản ${u.role} (${ROLE_NAME[u.role]})${u.active?'':' · Đã khóa'}</div></div><button class="b2" data-a="user" data-u="${esc(u.username)}">Sửa</button></div>`).join('')}</div>
+   <p class="hint" style="margin:0">Mỗi tài khoản chỉ đăng nhập được trên <b>một điện thoại</b>. Khi người dùng đổi điện thoại hoặc mất máy, bấm <b>Bỏ gắn</b> để điện thoại mới đăng nhập được (điện thoại cũ bị đăng xuất ngay).</p>
+   <div class="ulist">${users.map(u=>{const dv=devs.find(x=>x.username===u.username);return `<div class="urow"><div><b>${esc(u.name)}</b><div class="hint">${esc(u.username)} · Tài khoản ${u.role} (${ROLE_NAME[u.role]})${u.active?'':' · Đã khóa'}</div>
+    <div class="hint">${dv?'Điện thoại: '+esc(dv.name||'không rõ')+' · gắn từ '+esc(dv.at||'')+(dv.last?' · dùng lần cuối '+esc(dv.last):''):'Chưa gắn điện thoại nào'}</div></div>
+    <div class="row">${dv?`<button class="b3" data-a="unbind" data-u="${esc(u.username)}">Bỏ gắn</button>`:''}<button class="b2" data-a="user" data-u="${esc(u.username)}">Sửa</button></div></div>`}).join('')}</div>
    <button class="b2" data-a="user" data-u="">+ Thêm tài khoản</button>`:''}
    ${role!=='A'?`<h3 style="font-size:17px;margin-top:6px">Nhóm thủ tục, thời hạn và file kết quả</h3>
    <p class="hint" style="margin:0">Mỗi dòng một thủ tục: <b>Tên thủ tục | số ngày | tiền nhận | tiền chi | đính kèm</b> (tiền tính bằng nghìn đồng, ví dụ 50 = 50.000đ). Cột <b>đính kèm</b> ghi <b>1</b> nghĩa là thủ tục đó <b>bắt buộc đính kèm file kết quả</b> (PDF hoặc ảnh) trước khi bàn giao cho bộ phận trả; để trống hoặc 0 là không cần. Giá mới chỉ áp dụng cho hồ sơ tiếp nhận sau khi lưu. Xóa tên nhóm để bỏ cả nhóm.${role==='C'?' <b>Tài khoản giám sát chỉ đổi được cột đính kèm</b>, các cột khác phải để nguyên.':''}</p>
@@ -1141,6 +1210,7 @@ function settings(){
    ${role==='B'?`<button class="b2" data-a="csv">Sao chép danh sách hồ sơ để dán vào Excel</button>
    <h3 style="font-size:17px;margin-top:6px">Bảo mật</h3>
    <p class="hint" style="margin:0">Mất điện thoại hoặc nghi lộ mật khẩu: bấm để đăng xuất tất cả tài khoản trên mọi máy (trừ máy này). Nhập sai mật khẩu ${5} lần sẽ bị khóa đăng nhập 15 phút.</p>
+   <p class="hint" style="margin:0">Mỗi tài khoản gắn với một điện thoại duy nhất (điện thoại đầu tiên đăng nhập app). Đăng nhập trên máy tính phải được điện thoại đó bấm Đồng ý mới vào được. Nếu mất cả điện thoại và không vào được tài khoản toàn quyền nào, mở dự án Apps Script và chạy hàm <b>boGanThietBi</b> để bỏ gắn toàn bộ.</p>
    <button class="b3" data-a="logoutAll">Đăng xuất mọi thiết bị</button>`:''}
    ${role!=='A'?`<h3 style="font-size:17px;margin-top:6px">Nhật ký</h3>
    <p class="hint" style="margin:0">Đăng nhập, nhập sai mật khẩu, xóa và khôi phục hồ sơ, sửa tài khoản, sửa thủ tục và giá${role==='B'?' của các tài khoản A, B':' của tất cả tài khoản'}.</p>
@@ -1340,6 +1410,7 @@ const navOn=id=>document.querySelectorAll('.nav button').forEach(x=>x.classList.
 $('setBtn').onclick=()=>{navOn('setBtn');settings()};
 $('navList').onclick=()=>{if(dlg.open)dlg.close();navOn('navList');window.scrollTo({top:0,behavior:'smooth'})};
 dlg.addEventListener('close',()=>navOn('navList'));
+dlg.addEventListener('close',()=>{dlg.dataset.req=''});
 $('repBtn').onclick=()=>{navOn('repBtn');rpSet(rp.mode||'week');report()};
 const openPre=()=>{navOn('preBtn');preScreen()};
 $('preBtn').onclick=()=>{pfil='live';openPre()};
@@ -1398,6 +1469,13 @@ dlg.addEventListener('click',async e=>{
         c=>k==='ghichu'?'Đã thêm ghi chú':'Đã chuyển: '+STATUS[c.status].label,true);return}
     if(a==='del'){const note=($('note')||{}).value||'';if(!note.trim())throw new Error('Nhập lý do xóa vào ô Nội dung phía trên');if(sure(b,'del'+id,'Bấm lần nữa để xóa')){close();optimistic(id,()=>coreDelete(cases,sess.user,{id,note},now()),'delete',{id,note},()=>'Đã xóa tạm hồ sơ (vẫn khôi phục được)',false)}return}
     if(a==='restore'){const note=($('note')||{}).value||'';optimistic(id,()=>coreRestore(cases,sess.user,{id,note},now()),'restore',{id,note},()=>'Đã khôi phục hồ sơ',true);return}
+    if(a==='reqYes'||a==='reqNo'){const rid=b.dataset.rid,ok=a==='reqYes';
+      b.disabled=true;await call('loginAct',{rid,ok});
+      reqs=reqs.filter(x=>x.rid!==rid);dlg.dataset.req='';close();
+      toast(ok?'Đã cho phép đăng nhập trên máy tính':'Đã từ chối yêu cầu đăng nhập');
+      if(reqs.length)askReq();return}
+    if(a==='unbind'){const un=b.dataset.u;
+      if(sure(b,'ub'+un,'Bấm lần nữa để bỏ gắn')){await call('unbindDev',{user:un});toast('Đã bỏ gắn điện thoại của '+un);settings()}return}
     if(a==='logoutAll'){if(sure(b,'lo','Bấm lần nữa để đăng xuất tất cả')){const r=await call('logoutAll');toast('Đã đăng xuất '+(r.revoked||0)+' phiên trên các máy khác');b.textContent='Đăng xuất mọi thiết bị'}return}
     if(a==='loginLog'){const r=await call('loginLog');$('logBox').innerHTML=(r.log||[]).map(x=>`<div style="${/^Xóa|^Khôi phục/.test(x.result)?'border-left-color:var(--warn)':''}"><time>${esc(x.time)} · ${esc(x.username)}${x.role?' ('+esc(x.role)+')':''}</time>${esc(x.result)}${x.note?' – '+esc(x.note):''}</div>`).join('')||'<div>Chưa có nhật ký.</div>';return}
     if(a==='rpMode'){rpSet(b.dataset.k);return report()}

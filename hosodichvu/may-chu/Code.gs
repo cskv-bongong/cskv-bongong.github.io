@@ -25,6 +25,7 @@ var LUI_NGAY_TOI_DA = 3; // ngày tiếp nhận được lùi tối đa bao nhi�
 var MK_TOI_THIEU = 8; // độ dài mật khẩu tối thiểu
 var DRIVE_THU_MUC = 'Hồ sơ dịch vụ'; // thư mục trên Google Drive chứa file kết quả đính kèm
 var HASH_VONG = 5000; // số vòng băm mật khẩu
+var CHO_PHUT = 5; // yêu cầu đăng nhập từ máy tính chờ điện thoại xác nhận trong bao nhiêu phút
 
 // ===== LÕI QUY TRÌNH (dùng chung cho app và máy chủ Apps Script) =====
 var STATUS = {
@@ -411,6 +412,7 @@ var H_USER = ['username','name','role','salt','hash','active'];
 var H_TYPE = ['name','days','group','fee','cost','attach'];
 var H_LOG = ['time','username','result','note','role'];
 var H_CAL = ['date','kind','name'];
+var H_DEV = ['username','kind','deviceId','deviceName','boundAt','lastSeen'];
 
 function book_() { return SHEET_ID ? SpreadsheetApp.openById(SHEET_ID) : SpreadsheetApp.getActiveSpreadsheet(); }
 function sheet_(name, headers) {
@@ -621,6 +623,7 @@ function caiDat() {
   var types = rows_('ThuTuc', H_TYPE);
   // Chưa có thủ tục, hoặc danh sách cũ chưa chia nhóm → nạp danh sách mẫu theo nhóm
   if (!types.length || !types.some(function (t) { return t.group; })) writeTypes_(DEFAULT_TYPES);
+  sheet_('ThietBi', H_DEV);
   var users = rows_('TaiKhoan', H_USER);
   if (!users.some(function (u) { return u.role === 'B'; })) {
     if (!MAT_KHAU_QUAN_TRI) throw new Error('Chưa có tài khoản quản trị: hãy điền MAT_KHAU_QUAN_TRI rồi chạy lại caiDat');
@@ -642,6 +645,15 @@ function datMatKhauGiamSat() {
   Logger.log('Xong. Giờ hãy XÓA mật khẩu trong MAT_KHAU_GIAM_SAT và bấm Lưu.');
 }
 
+/** Mở khóa khi mất điện thoại và cũng không vào được tài khoản toàn quyền:
+ *  bỏ gắn điện thoại của MỌI tài khoản. Lần sau mở app trên điện thoại nào thì gắn lại điện thoại đó. */
+function boGanThietBi() {
+  var s = sheet_('ThietBi', H_DEV), n = Math.max(0, s.getLastRow() - 1);
+  if (n) s.deleteRows(2, n);
+  logLogin_('(Apps Script)', 'Bỏ gắn điện thoại', 'Bỏ gắn ' + n + ' thiết bị, chạy tay từ Apps Script', '');
+  Logger.log('Đã bỏ gắn ' + n + ' điện thoại. Lần đăng nhập tới trên app sẽ gắn lại.');
+}
+
 function doGet(e) {
   if (e && e.parameter && e.parameter.ping) return out_({ok: true, msg: 'Máy chủ quản lý hồ sơ đang hoạt động'});
   return HtmlService.createHtmlOutput('<div style="font:16px sans-serif;padding:32px;text-align:center">'
@@ -655,7 +667,7 @@ function doPost(e) {
   try {
     var d = JSON.parse(e.postData.contents);
     // Chỉ khóa khi ghi dữ liệu; xem danh sách, nhật ký, lưu trữ thì không phải chờ nhau
-    if (['list', 'loginLog', 'archive', 'getFile'].indexOf(d.action) < 0) lock.waitLock(20000);
+    if (['list', 'loginLog', 'archive', 'getFile', 'loginCheck', 'loginReqs'].indexOf(d.action) < 0) lock.waitLock(20000);
     return out_(handle_(d));
   } catch (err) {
     var msg = String(err && err.message || err);
@@ -690,10 +702,105 @@ function cleanExpired_() {
   Object.keys(all).forEach(function (k) {
     var s = {}; try { s = JSON.parse(all[k]); } catch (e) {}
     if (k.indexOf('t_') === 0 && (!s.exp || s.exp < Date.now())) p.deleteProperty(k);
+    // yêu cầu đăng nhập từ máy tính đã quá hạn chờ
+    if (k.indexOf('lr_') === 0 && (!s.exp || s.exp < Date.now())) p.deleteProperty(k);
     // bộ đếm nhập sai: xóa khi đã hết khóa và lần sai cuối quá 1 ngày
     if (k.indexOf('f_') === 0 && !(s.until > Date.now()) && !(s.t > Date.now() - 864e5)) p.deleteProperty(k);
   });
 }
+// ===== THIẾT BỊ: mỗi tài khoản gắn đúng 1 điện thoại, máy tính phải được điện thoại xác nhận =====
+function devId_(v) { return str(v).replace(/[^0-9A-Za-z_-]/g, '').slice(0, 64); }
+function devName_(v) { return str(v).replace(/[^0-9A-Za-zÀ-ỹ .,:·()+_-]/g, '').slice(0, 60); }
+function devOf_(d) { return {id: devId_(d && d.device && d.device.id), name: devName_(d && d.device && d.device.name), phone: !!(d && d.device && d.device.kind === 'dt')}; }
+function devs_() { return rows_('ThietBi', H_DEV); }
+function phoneOf_(username) {
+  var r = devs_().filter(function (x) { return x.username === username && x.kind === 'dt'; });
+  return r.length ? r[0] : null;
+}
+function bindPhone_(u, dev) {
+  writeRow_('ThietBi', H_DEV, {username: u.username, kind: 'dt', deviceId: dev.id, deviceName: dev.name || 'Điện thoại', boundAt: nowStr_(), lastSeen: nowStr_()});
+  logLogin_(u.username, 'Gắn điện thoại', dev.name || 'Không rõ tên máy', u.role);
+}
+function unbindPhone_(username, me) {
+  var row = phoneOf_(username);
+  if (!row) throw new Error('Tài khoản này chưa gắn điện thoại nào');
+  book_().getSheetByName('ThietBi').deleteRow(row._row);
+  logLogin_(me.username, 'Bỏ gắn điện thoại', 'Tài khoản ' + username + ' – ' + (row.deviceName || 'không rõ tên máy'), me.role);
+  return row;
+}
+function issue_(u, dev, kind) {
+  cleanExpired_();
+  var token = Utilities.getUuid();
+  props_().setProperty('t_' + token, JSON.stringify({username: u.username, exp: Date.now() + PHIEN_NGAY * 864e5, dev: dev && dev.id || '', kind: kind}));
+  logLogin_(u.username, 'Đăng nhập', (kind === 'dt' ? 'Điện thoại' : 'Máy tính') + (dev && dev.name ? ' – ' + dev.name : ''), u.role);
+  return token;
+}
+// Máy tính nhập đúng mật khẩu: tạo yêu cầu chờ điện thoại xác nhận (chưa cấp phiên đăng nhập)
+function newReq_(u, dev) {
+  var p = props_(), all = p.getProperties(), mine = [];
+  Object.keys(all).forEach(function (k) {
+    if (k.indexOf('lr_') !== 0) return;
+    var s = {}; try { s = JSON.parse(all[k]); } catch (e) { p.deleteProperty(k); return; }
+    if (!s.exp || s.exp < Date.now()) { p.deleteProperty(k); return; }
+    if (s.username === u.username) mine.push({k: k, t: s.t || 0});
+  });
+  // mỗi tài khoản chỉ giữ 3 yêu cầu đang chờ, cái cũ nhất bị bỏ
+  mine.sort(function (a, b) { return a.t - b.t; });
+  while (mine.length >= 3) p.deleteProperty(mine.shift().k);
+  // mã 6 số lấy từ bộ sinh ngẫu nhiên của Google (getUuid) chứ không dùng Math.random
+  var rid = Utilities.getUuid(), raw = Utilities.getUuid().replace(/[^0-9]/g, '') + '000000';
+  var code = String(100000 + (Number(raw.slice(0, 9)) % 900000));
+  p.setProperty('lr_' + rid, JSON.stringify({username: u.username, name: u.name, role: u.role, code: code,
+    dev: dev.id, devName: dev.name, at: nowStr_(), t: Date.now(), exp: Date.now() + CHO_PHUT * 60000, state: 'cho'}));
+  logLogin_(u.username, 'Chờ xác nhận đăng nhập máy tính', 'Mã ' + code + (dev.name ? ' – ' + dev.name : ''), u.role);
+  return {rid: rid, code: code, wait: CHO_PHUT * 60};
+}
+function reqLeft_(s) { return Math.max(0, Math.round((s.exp - Date.now()) / 1000)); }
+// Danh sách yêu cầu đang chờ: của chính mình, và tài khoản toàn quyền thấy của mọi người để duyệt thay
+function reqsFor_(me) {
+  var p = props_(), all = p.getProperties(), out = [];
+  Object.keys(all).forEach(function (k) {
+    if (k.indexOf('lr_') !== 0) return;
+    var s = {}; try { s = JSON.parse(all[k]); } catch (e) { p.deleteProperty(k); return; }
+    if (!s.exp || s.exp < Date.now()) { p.deleteProperty(k); return; }
+    if (s.state !== 'cho') return;
+    if (s.username !== me.username && me.role !== 'B') return;
+    out.push({rid: k.slice(3), username: s.username, name: s.name, code: s.code, devName: s.devName, at: s.at, left: reqLeft_(s), mine: s.username === me.username});
+  });
+  out.sort(function (a, b) { return a.left - b.left; });
+  return out;
+}
+function actReq_(me, d) {
+  var p = props_(), k = 'lr_' + devId_(d.rid), raw = p.getProperty(k);
+  if (!raw) throw new Error('Yêu cầu đăng nhập này không còn nữa (đã quá 5 phút hoặc đã được xử lý)');
+  var s = JSON.parse(raw);
+  if (s.exp < Date.now()) { p.deleteProperty(k); throw new Error('Yêu cầu đăng nhập này đã quá hạn chờ'); }
+  if (s.username !== me.username && me.role !== 'B') throw new Error('Không có quyền xác nhận yêu cầu này');
+  if (s.state !== 'cho') throw new Error('Yêu cầu này đã được xử lý');
+  s.state = d.ok ? 'duyet' : 'tuchoi';
+  s.by = me.username;
+  s.exp = Date.now() + 180000; // giữ thêm 3 phút cho máy tính kịp nhận kết quả
+  p.setProperty(k, JSON.stringify(s));
+  logLogin_(s.username, d.ok ? 'Duyệt đăng nhập máy tính' : 'Từ chối đăng nhập máy tính',
+    'Mã ' + s.code + (s.devName ? ' – ' + s.devName : '') + (s.username === me.username ? '' : ' | người xác nhận: ' + me.username), s.role || me.role);
+  return {ok: true, state: s.state};
+}
+// Máy tính đang chờ hỏi kết quả (chưa có phiên đăng nhập nên không cần token)
+function checkReq_(d) {
+  var p = props_(), k = 'lr_' + devId_(d.rid), raw = devId_(d.rid) && p.getProperty(k);
+  var gone = {ok: true, state: 'hethan'};
+  if (!raw) return gone;
+  var s = JSON.parse(raw);
+  if (s.exp < Date.now()) { p.deleteProperty(k); return gone; }
+  if (s.dev !== devOf_(d).id) return gone; // chỉ đúng máy đã xin mới nhận được
+  if (s.state === 'cho') return {ok: true, state: 'cho', left: reqLeft_(s), code: s.code};
+  p.deleteProperty(k);
+  if (s.state !== 'duyet') return {ok: true, state: 'tuchoi'};
+  var u = users_().filter(function (x) { return x.username === s.username; })[0];
+  if (!u || u.active === 'false') return gone;
+  return {ok: true, state: 'duyet', token: issue_(u, {id: s.dev, name: s.devName}, 'may'), user: pubUser_(u)};
+}
+
 function login_(d) {
   var un = str(d.username).toLowerCase(), key = 'f_' + un, p = props_();
   var f = {}; try { f = JSON.parse(p.getProperty(key) || '{}'); } catch (e) {}
@@ -726,11 +833,22 @@ function login_(d) {
     var full = rows_('TaiKhoan', H_USER).filter(function (x) { return x.username === u.username; })[0];
     if (full) { setPass_(full, d.password); writeRow_('TaiKhoan', H_USER, full, full._row); }
   }
-  cleanExpired_();
-  var token = Utilities.getUuid();
-  p.setProperty('t_' + token, JSON.stringify({username: u.username, exp: Date.now() + PHIEN_NGAY * 864e5}));
-  logLogin_(u.username, 'Đăng nhập', '', u.role);
-  return {ok: true, token: token, user: pubUser_(u)};
+  var dev = devOf_(d);
+  if (dev.phone) {
+    if (!dev.id) throw new Error('App chưa nhận được mã thiết bị, hãy đóng app rồi mở lại');
+    var cur = phoneOf_(u.username);
+    if (cur && cur.deviceId !== dev.id) {
+      logLogin_(u.username, 'Bị chặn', 'Đăng nhập từ điện thoại khác' + (dev.name ? ' – ' + dev.name : ''), u.role);
+      throw new Error('Tài khoản này đã gắn với điện thoại "' + (cur.deviceName || 'không rõ') + '" từ ' + cur.boundAt
+        + '. Mỗi tài khoản chỉ dùng được trên một điện thoại. Muốn đổi sang điện thoại này, nhờ tài khoản toàn quyền vào Cài đặt → Tài khoản người dùng → Bỏ gắn điện thoại.');
+    }
+    if (cur) { cur.lastSeen = nowStr_(); if (dev.name) cur.deviceName = dev.name; writeRow_('ThietBi', H_DEV, cur, cur._row); }
+    else bindPhone_(u, dev);
+    return {ok: true, token: issue_(u, dev, 'dt'), user: pubUser_(u)};
+  }
+  // Máy tính: tài khoản đã gắn điện thoại thì phải được điện thoại đó xác nhận mới vào được
+  if (phoneOf_(u.username)) return {ok: true, pending: newReq_(u, dev)};
+  return {ok: true, token: issue_(u, dev, 'may'), user: pubUser_(u)};
 }
 
 function renameEverywhere_(oldName, newName, cases) {
@@ -778,13 +896,15 @@ function archiveIfDue_(cases) {
   } finally { try { lock.releaseLock(); } catch (x) {} }
 }
 
-function auth_(token) {
+function auth_(token, devid) {
   var props = PropertiesService.getScriptProperties();
   var raw = token && props.getProperty('t_' + token);
   var fail = function () { var e = new Error('Phiên đăng nhập hết hạn, hãy đăng nhập lại'); e.auth = true; throw e; };
   if (!raw) fail();
   var s = JSON.parse(raw);
   if (s.exp < Date.now()) { props.deleteProperty('t_' + token); fail(); }
+  // phiên gắn với thiết bị nào thì chỉ thiết bị đó dùng được (chống mang token sang máy khác)
+  if (s.dev && devid && s.dev !== devid) fail();
   var u = users_().filter(function (x) { return x.username === s.username; })[0];
   if (!u || u.active === 'false') { props.deleteProperty('t_' + token); fail(); }
   return pubUser_(u);
@@ -792,13 +912,16 @@ function auth_(token) {
 
 function handle_(d) {
   if (d.action === 'login') return login_(d);
+  if (d.action === 'loginCheck') return checkReq_(d);
   if (d.action === 'logout') {
     var raw = d.token && props_().getProperty('t_' + d.token);
     if (raw) { props_().deleteProperty('t_' + d.token); try { var lu = JSON.parse(raw).username, lr = (users_().filter(function (x) { return x.username === lu; })[0] || {}).role; logLogin_(lu, 'Đăng xuất', '', lr); } catch (e) {} }
     return {ok: true};
   }
   var t0 = Date.now();
-  var me = auth_(d.token);
+  var me = auth_(d.token, devOf_(d).id);
+  if (d.action === 'loginReqs') return {ok: true, reqs: reqsFor_(me)};
+  if (d.action === 'loginAct') return actReq_(me, d);
   var onlyB = function () { if (me.role !== 'B') throw new Error('Chỉ tài khoản toàn quyền được làm việc này'); };
   var cases = loadCases_();
   var pres = loadPres_();
@@ -921,6 +1044,13 @@ function handle_(d) {
       logLogin_(nu, 'Tự sửa tài khoản', 'Đổi ' + changes.join('; '), me.role);
       me = pubUser_(mine); res.user = me;
       break;
+    case 'unbindDev':
+      onlyB();
+      var du = str(d.user).toLowerCase();
+      if (!users_().some(function (x) { return x.username === du && x.role !== 'C'; })) throw new Error('Không tìm thấy tài khoản này');
+      unbindPhone_(du, me);
+      if (du !== me.username) revokeSessions_(du); // điện thoại cũ (có thể đã mất) bị đăng xuất luôn
+      break;
     case 'logoutAll':
       onlyB();
       res.revoked = revokeSessions_(null, d.token, users_().filter(function (x) { return x.role === 'C'; }).map(function (x) { return x.username; }));
@@ -976,5 +1106,10 @@ function handle_(d) {
   res.cal = loadCal_();
   if (res.case) res.case = view(res.case);
   if (me.role === 'B') res.users = users_().filter(function (x) { return x.role !== 'C'; }).map(pubUser_);
+  if (me.role === 'B') {
+    res.devs = devs_().filter(function (x) { return x.kind === 'dt'; })
+      .map(function (x) { return {username: x.username, name: x.deviceName, at: x.boundAt, last: x.lastSeen}; });
+  }
+  if (d.action === 'list') res.reqs = reqsFor_(me); // điện thoại mở app là thấy ngay yêu cầu đăng nhập từ máy tính
   return res;
 }
