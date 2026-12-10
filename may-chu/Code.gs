@@ -885,7 +885,7 @@ function chuanSdt(v) {
   return s.length === 9 ? s : '';
 }
 
-// Rà toàn bộ các trang dữ liệu (CongDan, LeNgol, ThoongNha...). SĐT trùng → ghi vào cột "Rà soát SĐT".
+// Rà toàn bộ các trang dữ liệu (CongDan, LeNgol, Làng Thoong Nha...). SĐT trùng → ghi vào cột "Rà soát SĐT".
 // Chạy tay trong trình soạn thảo, hoặc menu "Tra cứu" trên Sheet.
 function raSoatSdt() {
   const trangCu = TRANG;
@@ -915,7 +915,7 @@ function raSoatSdt() {
       const ten = khac.slice(0, 3).map(function (b) {
         return b.ten + ' – ' + b.thon + (b.trang === a.trang && a.ho && b.ho === a.ho ? ' (cùng hộ)' : '');
       }).join('; ') + (khac.length > 3 ? '; +' + (khac.length - 3) + ' người khác' : '');
-      (ghi[a.trang] = ghi[a.trang] || {})[a.row] = 'Trùng SĐT với: ' + ten + ' (có thể không xài)';
+      (ghi[a.trang] = ghi[a.trang] || {})[a.row] = 'Trùng SĐT với: ' + ten + ' (có thể không sử dụng)';
       soNguoi++;
     });
   });

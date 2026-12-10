@@ -99,6 +99,7 @@
   .ds-ho .ban-than{font-weight:600}
   .ds-ho small{color:var(--phu);font-size:var(--c-meta)}
   .ds-ho .dt{color:var(--chu);margin-left:var(--k1)}
+  .kxd{color:var(--vang);font-size:var(--c-meta)}
   .cham{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:var(--k2);background:var(--do)}
   .cham.st-da{background:var(--xanh)} .cham.st-vande{background:#e0a23a}
   .cd a{color:var(--xanh)}
@@ -492,7 +493,7 @@ function veThe(it, i){
     it.gioiTinh && esc(it.gioiTinh),
     it.thon && `Thôn: <b>${esc(it.thon)}</b>`,
     it.danToc && `Dân tộc: <b>${esc(it.danToc)}</b>`,
-    it.sdt && `ĐT: <b>${esc(soDT(it.sdt))}</b>`
+    it.sdt && `ĐT: <b>${esc(soDT(it.sdt))}</b>${it.raSoatSdt ? ' <span class="kxd">(có thể không sử dụng)</span>' : ''}`
   ].filter(Boolean).join(' · ');
 
   const choSua = s !== 'da' || st.role === 'admin';
@@ -616,7 +617,7 @@ $('#ketQua').addEventListener('click', async e => {
     ds.classList.remove('hidden'); el.setAttribute('aria-expanded', 'true'); ds.innerHTML = '<span class="dang-tai">Đang tải người cùng hộ…</span>';
     try{
       const j = await api('cungHo', { row: it.row, key: khoa(it) });
-      ds.innerHTML = j.items.map(x => `<div class="${x.row === it.row ? 'ban-than' : ''}"><span class="cham st-${x.trangThai}"></span>${esc(x.hoTen)}${x.ngaySinh ? ' – ' + esc(x.ngaySinh) : ''} <small>(${NHAN_TT[x.trangThai]})</small>${st.role === 'admin' && x.sdt ? `<span class="dt">· ĐT: <b>${esc(soDT(x.sdt))}</b></span>` : ''}${st.role === 'admin' && x.raSoatSdt ? ' <small title="' + esc(x.raSoatSdt) + '">⚠ SĐT trùng</small>' : ''}</div>`).join('');
+      ds.innerHTML = j.items.map(x => `<div class="${x.row === it.row ? 'ban-than' : ''}"><span class="cham st-${x.trangThai}"></span>${esc(x.hoTen)}${x.ngaySinh ? ' – ' + esc(x.ngaySinh) : ''} <small>(${NHAN_TT[x.trangThai]})</small>${st.role === 'admin' && x.sdt ? `<span class="dt">· ĐT: <b>${esc(soDT(x.sdt))}</b>${x.raSoatSdt ? ' <span class="kxd">(có thể không sử dụng)</span>' : ''}</span>` : ''}</div>`).join('');
     }catch(err){ ds.innerHTML = ''; ds.classList.add('hidden'); thongBao(err.message, true); }
     return;
   }
