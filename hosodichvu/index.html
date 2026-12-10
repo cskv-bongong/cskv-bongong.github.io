@@ -1027,9 +1027,9 @@ function deskHeader(cnt,role){
     <div class="day">Hôm nay<b>${esc(ngay)}</b></div>`;
   const K=[['DANG_XL','Đang xử lý','c1','clock'],['CHO_TRA','Chờ trả kết quả','c2','board'],['late','Quá hạn','c4','late']];
   $('kpis').innerHTML=K.map(([k,l,c,ic])=>`<button class="kpi3 ${c}" data-f="${k}"><i class="kic ${ic}"></i><div><b>${cnt[k]||0}</b><span>${l}</span></div></button>`).join('')
-   +`<div class="kpi3 c3 money"><i class="kic coin"></i><div><b>${money(cnt.fee)}</b><span>Thu tiền của dân · ${cnt.all} hồ sơ</span></div></div>`;
+   +`<div class="kpi3 c3 money"><i class="kic coin"></i><div><span class="lbl">Phí &amp; Lệ phí đã thu</span><b>${money(cnt.fee)}</b><span>${cnt.all} hồ sơ</span></div></div>`;
   $('sidecard').innerHTML=`<span class="t">Tổng hồ sơ đang theo dõi</span><b>${cnt.all}</b>
-    <div class="ln"><span>Thu tiền</span><em>${money(cnt.fee)}</em></div>
+    <div class="ln"><span>Phí &amp; lệ phí</span><em>${money(cnt.fee)}</em></div>
     <div class="ln"><span>Đã trả kết quả</span><em>${cnt.DA_TRA||0}</em></div>
     <div class="ln"><span>Quá hạn</span><em>${cnt.late||0}</em></div>`;
 }
@@ -1098,7 +1098,7 @@ function card(c){
   <div class="track" role="img" aria-label="${esc(stageText(st))}">${STAGES.map((s,i)=>`<i class="${i<st.stage?'d':''}"></i>`).join('')}</div>
   <div class="tl">${STAGES.map(s=>`<span>${s}</span>`).join('')}</div>
   <div class="tl1">${esc(stageText(st))}</div>
-  ${+c.fee?`<div class="fee1"><i class="kic coin"></i>Thu tiền: <b>${money(c.fee)}</b></div>`:''}
+  ${+c.fee?`<div class="fee1"><i class="kic coin"></i>Phí &amp; lệ phí: <b>${money(c.fee)}</b></div>`:''}
   <div class="r2"><span>${c.status==='BO_SUNG'?'Cần bổ sung: '+esc(((c.log.slice().reverse().find(x=>/^Yêu cầu bổ sung/.test(x.text))||{}).text||'').replace(/^[^:]*:\s*/,'')):c.assignee?'Xử lý: '+esc(c.assignee):'Tiếp nhận: '+esc(c.createdBy)}</span><span class="due ${late(c)?'late':''}">${dueText(c)}</span></div></button>`;
 }
 $('chips').onclick=e=>{const b=e.target.closest('[data-f]');if(b){filter=b.dataset.f;render()}};
@@ -1426,9 +1426,9 @@ function preTop(){
     return;
   }
   const n=preDoing().length+w.length;
-  box.innerHTML=n?`<div class="pretop"><h3>Hồ sơ thiếu đang theo dõi<b>${n}</b></h3>
-   <p>${preDoing().length} hồ sơ đang bổ sung · ${w.length} hồ sơ chờ bộ phận tiếp nhận.</p>
-   <button class="b2" data-open="pre">Mở danh sách hồ sơ thiếu</button></div>`:'';
+  box.innerHTML=n?`<div class="pretop slim"><div class="pt1"><h3>Hồ sơ thiếu đang theo dõi<b>${n}</b></h3>
+   <p>${preDoing().length} hồ sơ đang bổ sung · ${w.length} hồ sơ chờ bộ phận tiếp nhận.</p></div>
+   <button class="b2 ptbtn" data-open="pre" aria-label="Mở danh sách hồ sơ thiếu" title="Mở danh sách hồ sơ thiếu"><svg class="i"><use href="#ic-inbox"/></svg></button></div>`:'';
 }
 const preStats=list=>list.reduce((s,p)=>{s.n++;s.got+=+p.got||0;s.spend+=+p.spend||0;s.fee+=+p.fee||0;s.rev+=revB(p);return s},{n:0,got:0,spend:0,fee:0,rev:0});
 function preScreen(){
@@ -1780,6 +1780,52 @@ button:active{transform:translateY(1px) scale(.99)}
   .case:has(.p-hold)::before{background:var(--gold2)}
   .case:has(.p-ret)::before{background:#6d4bc4}
   .fab{box-shadow:0 12px 30px rgba(14,122,95,.45)}
+}
+</style>
+
+<style>
+/* ===== Chỉnh theo góp ý 10/12/2026: ô "Cần bạn xử lý" nhỏ lại, 4 ô số liệu một hàng,
+   ô tiền đổi nhãn "Phí & Lệ phí đã thu", hồ sơ thiếu gọn một hàng, thanh tiêu đề đổi màu ===== */
+.kic.coin{background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2032%2032%27%3E%3Cdefs%3E%3ClinearGradient%20id%3D%27g%27%20x1%3D%270%27%20y1%3D%270%27%20x2%3D%271%27%20y2%3D%271%27%3E%3Cstop%20offset%3D%270%27%20stop-color%3D%27%23fdf0c4%27%2F%3E%3Cstop%20offset%3D%27.45%27%20stop-color%3D%27%23f3cf74%27%2F%3E%3Cstop%20offset%3D%271%27%20stop-color%3D%27%23d29a2c%27%2F%3E%3C%2FlinearGradient%3E%3ClinearGradient%20id%3D%27h%27%20x1%3D%270%27%20y1%3D%270%27%20x2%3D%271%27%20y2%3D%271%27%3E%3Cstop%20offset%3D%270%27%20stop-color%3D%27%23f8dd9a%27%2F%3E%3Cstop%20offset%3D%271%27%20stop-color%3D%27%23c9912a%27%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Cellipse%20cx%3D%2716%27%20cy%3D%2725%27%20rx%3D%2711%27%20ry%3D%274.6%27%20fill%3D%27url%28%23h%29%27%2F%3E%3Cpath%20d%3D%27M5%2021.5v3.5h22v-3.5z%27%20fill%3D%27url%28%23h%29%27%2F%3E%3Cellipse%20cx%3D%2716%27%20cy%3D%2721.5%27%20rx%3D%2711%27%20ry%3D%274.6%27%20fill%3D%27url%28%23g%29%27%20stroke%3D%27%23c9912a%27%20stroke-width%3D%27.7%27%2F%3E%3Cellipse%20cx%3D%2716%27%20cy%3D%2717%27%20rx%3D%2711%27%20ry%3D%274.6%27%20fill%3D%27url%28%23h%29%27%2F%3E%3Cpath%20d%3D%27M5%2013v4h22v-4z%27%20fill%3D%27url%28%23h%29%27%2F%3E%3Cellipse%20cx%3D%2716%27%20cy%3D%2713%27%20rx%3D%2711%27%20ry%3D%274.6%27%20fill%3D%27url%28%23g%29%27%20stroke%3D%27%23c9912a%27%20stroke-width%3D%27.7%27%2F%3E%3Cpath%20d%3D%27M12.6%2010.6h4.6a2.1%202.1%200%200%201%200%204.2h-4.6M14.6%209.4v6.6M11.4%2012.7h5%27%20fill%3D%27none%27%20stroke%3D%27%239a6b10%27%20stroke-width%3D%271.3%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%2F%3E%3Cpath%20d%3D%27M8.4%2011.2c1.3-1.1%203.6-1.8%206-1.8%27%20fill%3D%27none%27%20stroke%3D%27%23fff%27%20stroke-opacity%3D%27.75%27%20stroke-width%3D%271.1%27%20stroke-linecap%3D%27round%27%2F%3E%3Cpath%20d%3D%27M25.5%205.5l.9%202.3%202.3.9-2.3.9-.9%202.3-.9-2.3-2.3-.9%202.3-.9z%27%20fill%3D%27%23f3cf74%27%2F%3E%3Cpath%20d%3D%27M4.5%204.6l.6%201.5%201.5.6-1.5.6-.6%201.5-.6-1.5L2.4%206.7l1.5-.6z%27%20fill%3D%27%23f8dd9a%27%2F%3E%3C%2Fsvg%3E")}
+/* Hồ sơ thiếu: một hàng, nút mở danh sách là icon tròn bên phải */
+.pretop.slim{display:flex;align-items:center;gap:12px;padding:10px 12px}
+.pretop.slim .pt1{flex:1;min-width:0;display:grid;gap:2px}
+.pretop.slim h3{font-size:15px;display:flex;gap:8px;justify-content:flex-start}
+.pretop.slim h3 b{font-size:18px}
+.pretop.slim p{font-size:12.5px}
+.ptbtn{width:44px;min-height:44px;padding:0;display:grid;place-items:center;border-radius:50%;flex:none;
+  background:light-dark(#fdf0d2,#2e2512);border-color:var(--gold2);color:light-dark(#8a6512,#f2d18a)}
+.ptbtn:hover{background:light-dark(#fbe6b8,#3a2f16);border-color:var(--gold);color:light-dark(#6b4e0f,#fbe7bb)}
+
+@media (min-width:1024px){
+  /* Thanh tiêu đề đổi sang nền kem, chữ đậm (chỉ ở máy tính; điện thoại giữ nguyên) */
+  .appbar{background:linear-gradient(90deg,light-dark(#fffdf7,#191f1c),light-dark(#f6f1e2,#131a17));
+    color:var(--ink);box-shadow:0 1px 0 light-dark(#e9e2cd,#2a332e),0 6px 18px rgba(10,60,45,.06)}
+  .appbar .tt .who{color:var(--mut)}
+  .appbar .ibtn{background:light-dark(#efeadb,#232b27);color:light-dark(#6b4e0f,#f2d18a)}
+  .appbar .ibtn:hover{background:light-dark(#e6dfca,#2c352f)}
+  .appbar h1{color:light-dark(#8a6512,#f2d18a);letter-spacing:.1px}
+  /* Ô "Cần bạn xử lý" nhỏ lại, bốn ô số liệu cùng một hàng và to ra */
+  .wrap.top{align-items:start}
+  .todo{padding:14px 16px;border-radius:18px}
+  .todo::before{width:40px;height:40px;border-radius:12px}
+  .todo b{font-size:30px}
+  .todo .t{font-size:15px}
+  .todo .s{font-size:12.5px}
+  .kpis{grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+  .kpi3{padding:16px;min-height:96px}
+  .kpi3 .kic{width:46px;height:46px;background-size:26px}
+  .kpi3 b{font-size:32px}
+  .kpi3 span{font-size:13px}
+  .kpi3.money b{font-size:clamp(17px,1.45vw,25px);white-space:normal;overflow-wrap:anywhere}
+  .kpi3.money .lbl{display:block;font-size:12px;font-weight:600;opacity:.9;line-height:1.25}
+  .kpi3.money b{line-height:1.15}
+  .kpi3.money span:last-child{font-size:12px}
+  .kpi3.money .kic{width:34px;height:34px;background-color:transparent;background-size:34px;
+    filter:drop-shadow(0 4px 8px rgba(180,135,31,.45))}
+}
+@media (min-width:1280px){
+  .wrap.top{grid-template-columns:minmax(250px,.8fr) minmax(0,3.2fr);gap:16px}
 }
 </style>
 </body>
