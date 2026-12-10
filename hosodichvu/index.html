@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0b4f9c">
+<meta name="theme-color" content="#0e7a5f">
 <meta name="mobile-web-app-capable" content="yes">
 <title>Hồ sơ</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -998,7 +998,7 @@ async function start(){
   filter=sess.user.role==='C'?'all':'todo';q='';ft='';fg='';$('q').value='';fd={k:'received',a:'',b:'',by:'',as:''};$('fbox').hidden=true;syncFd();
   $('loginView').hidden=true;$('appView').hidden=false;
   const u=sess.user;
-  $('who').textContent=`${u.name} · ${u.role} – ${ROLE_NAME[u.role]}`;
+  $('who').textContent=u.name||u.username; // chỉ hiện tên, vai trò vẫn giữ trong sess.user.role
   $('modeLine').textContent=apiUrl?'':'Chế độ dùng thử: dữ liệu chỉ lưu trên máy này';
   $('modeLine').hidden=!!apiUrl;
   cases=[];pres=[];types=[];users=[];since=0;
@@ -1021,21 +1021,23 @@ function deskHeader(cnt,role){
   const t=today(),d=new Date(t+'T00:00:00');
   const ngay=THU[d.getDay()]+', '+vn(t);
   const u=sess.user;
-  $('sideWho').textContent=ROLE_NAME[role]||'';
+  $('sideWho').textContent='Xin chào';
   $('hero').innerHTML=`<div><h2>${esc(chaoGio())}, ${esc(u.name||u.username)}</h2>
     <p>Hôm nay có ${cnt.all} hồ sơ đang theo dõi${cnt.late?` · <b>${cnt.late}</b> hồ sơ đã quá hạn`:' · không có hồ sơ quá hạn'}</p></div>
     <div class="day">Hôm nay<b>${esc(ngay)}</b></div>`;
-  const K=[['DANG_XL','Đang xử lý','c1'],['CHO_TRA','Chờ trả kết quả','c2'],['late','Quá hạn','c3']];
-  $('kpis').innerHTML=K.map(([k,l,c])=>`<button class="kpi3 ${c}" data-f="${k}"><b>${cnt[k]||0}</b><span>${l}</span></button>`).join('');
+  const K=[['DANG_XL','Đang xử lý','c1','clock'],['CHO_TRA','Chờ trả kết quả','c2','board'],['late','Quá hạn','c4','late']];
+  $('kpis').innerHTML=K.map(([k,l,c,ic])=>`<button class="kpi3 ${c}" data-f="${k}"><i class="kic ${ic}"></i><div><b>${cnt[k]||0}</b><span>${l}</span></div></button>`).join('')
+   +`<div class="kpi3 c3 money"><i class="kic coin"></i><div><b>${money(cnt.fee)}</b><span>Thu tiền của dân · ${cnt.all} hồ sơ</span></div></div>`;
   $('sidecard').innerHTML=`<span class="t">Tổng hồ sơ đang theo dõi</span><b>${cnt.all}</b>
+    <div class="ln"><span>Thu tiền</span><em>${money(cnt.fee)}</em></div>
     <div class="ln"><span>Đã trả kết quả</span><em>${cnt.DA_TRA||0}</em></div>
     <div class="ln"><span>Quá hạn</span><em>${cnt.late||0}</em></div>`;
 }
 function render(){
   if(!sess)return;
   const role=sess.user.role;
-  const L=live(),cnt={all:L.length,late:0,todo:0,deleted:cases.length-L.length};Object.keys(STATUS).forEach(k=>cnt[k]=0);
-  L.forEach(c=>{cnt[c.status]=(cnt[c.status]||0)+1;if(late(c))cnt.late++;if(mine(c))cnt.todo++});
+  const L=live(),cnt={all:L.length,late:0,todo:0,fee:0,deleted:cases.length-L.length};Object.keys(STATUS).forEach(k=>cnt[k]=0);
+  L.forEach(c=>{cnt[c.status]=(cnt[c.status]||0)+1;if(late(c))cnt.late++;if(mine(c))cnt.todo++;cnt.fee+=+c.fee||0});
   const todoText=role==='A'?'Hồ sơ chờ trả kết quả hoặc cần bổ sung':'Hồ sơ chờ bạn tiếp nhận và đang xử lý';
   $('todo').hidden=role==='C';
   $('todo').className='todo'+(filter==='todo'?' on':'');
@@ -1096,6 +1098,7 @@ function card(c){
   <div class="track" role="img" aria-label="${esc(stageText(st))}">${STAGES.map((s,i)=>`<i class="${i<st.stage?'d':''}"></i>`).join('')}</div>
   <div class="tl">${STAGES.map(s=>`<span>${s}</span>`).join('')}</div>
   <div class="tl1">${esc(stageText(st))}</div>
+  ${+c.fee?`<div class="fee1"><i class="kic coin"></i>Thu tiền: <b>${money(c.fee)}</b></div>`:''}
   <div class="r2"><span>${c.status==='BO_SUNG'?'Cần bổ sung: '+esc(((c.log.slice().reverse().find(x=>/^Yêu cầu bổ sung/.test(x.text))||{}).text||'').replace(/^[^:]*:\s*/,'')):c.assignee?'Xử lý: '+esc(c.assignee):'Tiếp nhận: '+esc(c.createdBy)}</span><span class="due ${late(c)?'late':''}">${dueText(c)}</span></div></button>`;
 }
 $('chips').onclick=e=>{const b=e.target.closest('[data-f]');if(b){filter=b.dataset.f;render()}};
@@ -1302,7 +1305,7 @@ function form(id,preId){
 
 function settings(){
   const role=sess.user.role;
-  openDlg(head('Cài đặt',esc(sess.user.name)+' · Tài khoản '+role)+`<div class="db">
+  openDlg(head('Cài đặt',esc(sess.user.name))+`<div class="db">
    ${role==='B'?`<h3 style="font-size:17px">Tài khoản người dùng</h3>
    <div class="ulist">${users.map(u=>`<div class="urow"><div><b>${esc(u.name)}</b><div class="hint">${esc(u.username)} · Tài khoản ${u.role} (${ROLE_NAME[u.role]})${u.active?'':' · Đã khóa'}</div></div><button class="b2" data-a="user" data-u="${esc(u.username)}">Sửa</button></div>`).join('')}</div>
    <button class="b2" data-a="user" data-u="">+ Thêm tài khoản</button>`:''}
@@ -1651,7 +1654,7 @@ dlg.addEventListener('click',async e=>{
       await call('saveCal',{cal:list});toast('Đã lưu '+list.length+' ngày');settings();return}
     if(a==='profile'){const o=$('pOld').value;if(!o)throw new Error('Nhập mật khẩu hiện tại để xác nhận');if($('pNew').value&&$('pNew').value.length<8)throw new Error('Mật khẩu mới cần ít nhất 8 ký tự');
       const r=await call('updateProfile',{username:$('pU').value.trim(),name:$('pN').value.trim(),password:$('pNew').value,old:o});
-      sess.user=r.user;ls.set('qlhs2-sess',sess);$('who').textContent=`${r.user.name} · ${r.user.role} – ${ROLE_NAME[r.user.role]}`;toast('Đã lưu thay đổi tài khoản');settings();return}
+      sess.user=r.user;ls.set('qlhs2-sess',sess);$('who').textContent=r.user.name||r.user.username;toast('Đã lưu thay đổi tài khoản');settings();return}
     if(a==='csv'){const h=['Mã','Họ tên','SĐT','Nhóm','Thủ tục','Ngày nhận','Hạn trả','Trạng thái','Kết quả','Người tiếp nhận','Người xử lý','Ghi chú'];
       const r=live().map(c=>[c.code,c.name,c.phone?"'"+c.phone:'',gOf(c),c.type,vnRaw(c.received),vnRaw(c.due),(STATUS[c.status]||{label:c.status}).label+(late(c)?' (quá hạn)':''),c.result,c.createdBy,c.assignee,c.note]); // không gồm hồ sơ đã xóa
       const cell=v=>{v=String(v??'').replace(/[\t\r\n]/g,' ');return /^[=+\-@]/.test(v)?"'"+v:v}; // chặn Excel hiểu thành công thức; SĐT đã có dấu ' để giữ số 0 đầu
@@ -1664,5 +1667,120 @@ if(sess){start()}else{showLogin()}
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 </script>
+
+<style>
+/* ===== Bộ màu và trang trí mới: xanh ngọc – vàng kim (10/12/2026) =====
+   Áp cho cả điện thoại và máy tính. Chỉ đổi màu, hình trang trí và nút bấm;
+   bố cục của bản APK giữ nguyên như cũ. */
+:root{
+  --g:#0e7a5f;--g2:#15a07b;--acc:light-dark(#0e8a67,#6fe0bb);--lime:#d4f0e2;
+  --gold:#b4871f;--gold2:#e8c468;--gold3:#f6e4b4;--cream:light-dark(#fffaef,#201c14);
+  --sh:0 1px 2px rgba(10,60,45,.06),0 6px 18px rgba(10,60,45,.08)
+}
+:root{--bg:light-dark(#f4f8f4,#0c1512)}
+body{background-image:radial-gradient(760px 420px at 92% -8%,rgba(21,160,123,.10),transparent 70%),radial-gradient(620px 340px at -5% 104%,rgba(232,196,104,.14),transparent 70%);background-attachment:fixed}
+
+/* --- Nút bấm sinh động --- */
+button{transition:transform .12s ease,box-shadow .12s ease,background .12s ease}
+button:active{transform:translateY(1px) scale(.99)}
+.b1{background:linear-gradient(135deg,#0e7a5f,#17a97f);color:#fff;box-shadow:0 6px 16px rgba(14,122,95,.30)}
+.b1:active{background:linear-gradient(135deg,#0b6650,#128e6a)}
+.b2{background:var(--card);border:1px solid var(--line);box-shadow:0 2px 6px rgba(10,60,45,.06)}
+.b2:hover{border-color:var(--g2);color:var(--acc)}
+.b3{border-width:1.5px}
+.b3:hover{background:light-dark(#fff1ee,#3a1d18)}
+.fab{background:linear-gradient(135deg,#0e7a5f,#17a97f);box-shadow:0 10px 26px rgba(14,122,95,.42)}
+.fab:hover{box-shadow:0 14px 32px rgba(14,122,95,.5)}
+.chip{transition:transform .12s ease,box-shadow .12s ease,background .12s ease}
+.chip:hover{border-color:var(--g2)}
+.chip.on{background:linear-gradient(135deg,#0e7a5f,#17a97f);border-color:transparent;box-shadow:0 5px 14px rgba(14,122,95,.3)}
+.chip.w b{color:var(--warn)}
+.ibtn{background:rgba(255,255,255,.18)}
+.ibtn:hover{background:rgba(255,255,255,.3)}
+.nav button.on svg{background:light-dark(#d9f1e6,#13342a)}
+.brand .logo svg{stroke:#0e7a5f}
+.login{background:linear-gradient(160deg,#0b6650,#0e7a5f 45%,#19b184)}
+.appbar{background:linear-gradient(90deg,#0b6650,#0e7a5f 55%,#15a07b)}
+.band{background:linear-gradient(100deg,#0b6650,#0e7a5f 42%,#15a07b 78%,#3fbf93)}
+.todo{box-shadow:0 6px 22px rgba(10,80,62,.18)}
+.todo::before{background-color:light-dark(#fdf0d2,#2e2512);background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27%23b4871f%27%20stroke-width%3D%272%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M4%2013%206.5%205.5h11L20%2013v5a1.5%201.5%200%200%201-1.5%201.5h-13A1.5%201.5%200%200%201%204%2018z%27%2F%3E%3Cpath%20d%3D%27M4%2013h5l1%202h4l1-2h5%27%2F%3E%3C%2Fsvg%3E");background-size:24px;background-position:center;background-repeat:no-repeat}
+.appbar .logo svg,.brand .logo svg{stroke:#0e7a5f}
+.todo b{color:var(--acc)}
+.track i.d{background:linear-gradient(90deg,#0e7a5f,#17a97f)}
+
+/* --- Huy hiệu trạng thái --- */
+.p-new{background:light-dark(#dff0fb,#14324a);color:light-dark(#135f96,#9ed3f2)}
+.p-run{background:light-dark(#d9f1e6,#113528);color:light-dark(#0c6b51,#8fe0bb)}
+.p-hold{background:light-dark(#fdf0d2,#3b2d12);color:light-dark(#9a6b10,#f2c76a)}
+.p-ret{background:light-dark(#ece6fb,#2c2448);color:light-dark(#5b40a8,#cbb8f5)}
+.p-late{background:light-dark(#fde6e3,#47221c);color:var(--warn)}
+
+/* --- Ô tiền thu của dân trên thẻ hồ sơ --- */
+.kic{width:22px;height:22px;flex:none;display:inline-block;vertical-align:-5px;background:center/contain no-repeat}
+.kic.coin{background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%3E%3Cellipse%20cx%3D%2712%27%20cy%3D%2716.5%27%20rx%3D%278%27%20ry%3D%273.4%27%20fill%3D%27%23d9a93f%27%2F%3E%3Cellipse%20cx%3D%2712%27%20cy%3D%2713.5%27%20rx%3D%278%27%20ry%3D%273.4%27%20fill%3D%27%23f1cc77%27%2F%3E%3Cellipse%20cx%3D%2712%27%20cy%3D%2710.5%27%20rx%3D%278%27%20ry%3D%273.4%27%20fill%3D%27%23f6d98c%27%20stroke%3D%27%23d9a93f%27%20stroke-width%3D%27.8%27%2F%3E%3Cpath%20d%3D%27M12%208.6v3.8M10.4%209.6h2.8a1%201%200%200%201%200%202h-2.4a1%201%200%200%200%200%202h2.8%27%20fill%3D%27none%27%20stroke%3D%27%23b4871f%27%20stroke-width%3D%27.9%27%20stroke-linecap%3D%27round%27%2F%3E%3C%2Fsvg%3E")}
+.kic.clock{background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27%231d6fd0%27%20stroke-width%3D%272%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Ccircle%20cx%3D%2712%27%20cy%3D%2712%27%20r%3D%278.5%27%2F%3E%3Cpath%20d%3D%27M12%207.5V12l3%202%27%2F%3E%3C%2Fsvg%3E")}
+.kic.board{background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27%236d4bc4%27%20stroke-width%3D%272%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Crect%20x%3D%275%27%20y%3D%274%27%20width%3D%2714%27%20height%3D%2717%27%20rx%3D%272.5%27%2F%3E%3Cpath%20d%3D%27M9%203h6v3H9z%27%2F%3E%3Cpath%20d%3D%27m9.5%2012.5%201.8%201.8%203.4-3.6%27%2F%3E%3C%2Fsvg%3E")}
+.kic.late{background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27%23d93a2b%27%20stroke-width%3D%272%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Ccircle%20cx%3D%2712%27%20cy%3D%2712%27%20r%3D%278.5%27%2F%3E%3Cpath%20d%3D%27M12%207.5V12l3.2%202.2%27%2F%3E%3C%2Fsvg%3E")}
+.kic.inbox{background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27%23b4871f%27%20stroke-width%3D%272%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M4%2013%206.5%205.5h11L20%2013v5a1.5%201.5%200%200%201-1.5%201.5h-13A1.5%201.5%200%200%201%204%2018z%27%2F%3E%3Cpath%20d%3D%27M4%2013h5l1%202h4l1-2h5%27%2F%3E%3C%2Fsvg%3E")}
+.fee1{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:13.5px;color:var(--mut);
+  background:light-dark(#fffaef,#231d12);border:1px dashed var(--gold2);border-radius:10px;padding:5px 10px}
+.fee1 b{color:light-dark(#8a6512,#f2d18a);font-variant-numeric:tabular-nums}
+
+@media (min-width:1024px){
+  body:has(#appView:not([hidden])){background-image:
+    radial-gradient(circle at 1px 1px,rgba(14,122,95,.10) 1px,transparent 0),
+    radial-gradient(820px 420px at 90% -8%,rgba(21,160,123,.14),transparent 70%),
+    radial-gradient(680px 360px at -4% 104%,rgba(232,196,104,.18),transparent 70%)}
+  /* Dải chào mừng: vân sóng vàng kim và tranh minh hoạ hồ sơ */
+  .band{padding:26px 0 94px}
+  .band::before{background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%27200%27%20height%3D%27120%27%3E%0A%3Cg%20fill%3D%27none%27%20stroke%3D%27%23f3dca2%27%20stroke-opacity%3D%27.45%27%20stroke-width%3D%271.1%27%3E%0A%3Cpath%20d%3D%27M-20%20100C30%2040%2070%2040%20120%20100s90%2060%20140%200%27%2F%3E%0A%3Cpath%20d%3D%27M-20%2086C30%2026%2070%2026%20120%2086s90%2060%20140%200%27%2F%3E%0A%3Cpath%20d%3D%27M-20%2072C30%2012%2070%2012%20120%2072s90%2060%20140%200%27%2F%3E%0A%3Cpath%20d%3D%27M-20%2058C30%20-2%2070%20-2%20120%2058s90%2060%20140%200%27%2F%3E%0A%3C%2Fg%3E%3C%2Fsvg%3E");opacity:.85}
+  .band::after{right:auto;top:4px;bottom:auto;left:53%;width:226px;height:148px;border-radius:0;
+    background:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%27280%27%20height%3D%27180%27%20viewBox%3D%270%200%20280%20180%27%3E%0A%3Cg%20fill%3D%27none%27%3E%0A%3Cellipse%20cx%3D%27146%27%20cy%3D%27168%27%20rx%3D%27104%27%20ry%3D%279%27%20fill%3D%27%230a5a46%27%20opacity%3D%27.18%27%2F%3E%0A%3Cg%20transform%3D%27rotate%28-9%2096%2096%29%27%3E%3Crect%20x%3D%2756%27%20y%3D%2744%27%20width%3D%2784%27%20height%3D%27104%27%20rx%3D%2710%27%20fill%3D%27%23dff1e6%27%2F%3E%3Crect%20x%3D%2770%27%20y%3D%2764%27%20width%3D%2750%27%20height%3D%276%27%20rx%3D%273%27%20fill%3D%27%239ecdb6%27%2F%3E%3Crect%20x%3D%2770%27%20y%3D%2778%27%20width%3D%2740%27%20height%3D%276%27%20rx%3D%273%27%20fill%3D%27%23bfdfcd%27%2F%3E%3C%2Fg%3E%0A%3Crect%20x%3D%27100%27%20y%3D%2732%27%20width%3D%27104%27%20height%3D%27126%27%20rx%3D%2712%27%20fill%3D%27%23fffdf6%27%20stroke%3D%27%23e6d2a2%27%20stroke-width%3D%272%27%2F%3E%0A%3Crect%20x%3D%27116%27%20y%3D%2792%27%20width%3D%2764%27%20height%3D%277%27%20rx%3D%273.5%27%20fill%3D%27%23dcc79a%27%2F%3E%0A%3Crect%20x%3D%27116%27%20y%3D%27108%27%20width%3D%2752%27%20height%3D%277%27%20rx%3D%273.5%27%20fill%3D%27%23e7dcc4%27%2F%3E%0A%3Crect%20x%3D%27116%27%20y%3D%27124%27%20width%3D%2764%27%20height%3D%277%27%20rx%3D%273.5%27%20fill%3D%27%23e7dcc4%27%2F%3E%0A%3Ccircle%20cx%3D%27152%27%20cy%3D%2762%27%20r%3D%2719%27%20fill%3D%27%23f3dca2%27%2F%3E%3Ccircle%20cx%3D%27152%27%20cy%3D%2762%27%20r%3D%2713%27%20fill%3D%27%23e0bd63%27%2F%3E%0A%3Cpath%20d%3D%27M145%2078l-4%2016%2011-6%2011%206-4-16z%27%20fill%3D%27%23d9a93f%27%2F%3E%0A%3Cpath%20d%3D%27M146%2062l5%205%209-10%27%20stroke%3D%27%23fff%27%20stroke-width%3D%273%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%2F%3E%0A%3Ccircle%20cx%3D%27206%27%20cy%3D%27134%27%20r%3D%2723%27%20fill%3D%27%23128a68%27%2F%3E%0A%3Cpath%20d%3D%27M196%20134l7%207%2013-14%27%20stroke%3D%27%23fff%27%20stroke-width%3D%274%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%2F%3E%0A%3Cg%3E%3Cellipse%20cx%3D%2756%27%20cy%3D%27144%27%20rx%3D%2719%27%20ry%3D%278%27%20fill%3D%27%23e8be5e%27%2F%3E%3Cellipse%20cx%3D%2756%27%20cy%3D%27139%27%20rx%3D%2719%27%20ry%3D%278%27%20fill%3D%27%23f6d98c%27%2F%3E%3Cellipse%20cx%3D%2756%27%20cy%3D%27139%27%20rx%3D%2711%27%20ry%3D%274.5%27%20fill%3D%27%23e8be5e%27%2F%3E%3C%2Fg%3E%0A%3Cg%3E%3Cellipse%20cx%3D%27238%27%20cy%3D%2770%27%20rx%3D%2715%27%20ry%3D%276.5%27%20fill%3D%27%23e8be5e%27%2F%3E%3Cellipse%20cx%3D%27238%27%20cy%3D%2766%27%20rx%3D%2715%27%20ry%3D%276.5%27%20fill%3D%27%23f6d98c%27%2F%3E%3C%2Fg%3E%0A%3Cpath%20d%3D%27M72%2046l3.5%209%209%203.5-9%203.5L72%2071l-3.5-9-9-3.5%209-3.5z%27%20fill%3D%27%23fff%27%20opacity%3D%27.9%27%2F%3E%0A%3Cpath%20d%3D%27M224%2028l2.6%206.6L233%2037l-6.4%202.4L224%2046l-2.6-6.6L215%2037l6.4-2.4z%27%20fill%3D%27%23f6d98c%27%2F%3E%0A%3Cpath%20d%3D%27M254%20112l2%205%205%202-5%202-2%205-2-5-5-2%205-2z%27%20fill%3D%27%23fff%27%20opacity%3D%27.8%27%2F%3E%0A%3C%2Fg%3E%3C%2Fsvg%3E") center/contain no-repeat}
+  .hero h2{color:#fdf3dc}
+  .hero .day b{color:#fdf3dc}
+  /* Bốn ô số liệu, mỗi ô một icon vuông bo góc */
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kpi3 div{min-width:0}
+  .kpi3 b{white-space:nowrap}
+  .wrap.top{align-items:stretch}
+  .todo{align-items:center}
+  .kpi3{display:flex;align-items:center;gap:12px;border:1px solid light-dark(#e7eee9,#243329);
+    box-shadow:0 8px 24px rgba(10,80,62,.10)}
+  .kpi3 .kic{width:42px;height:42px;border-radius:13px;background-size:22px;background-color:light-dark(#eef4f1,#1d2a24)}
+  .kpi3.c1 .kic{background-color:light-dark(#e2effc,#13293d)}
+  .kpi3.c2 .kic{background-color:light-dark(#ece6fb,#241d3b)}
+  .kpi3.c3 .kic{background-color:light-dark(#fdf0d2,#2e2512)}
+  .kpi3.c4 .kic{background-color:light-dark(#fde6e3,#3a1d18)}
+  .kpi3.c1{color:light-dark(#135f96,#9ed3f2)}
+  .kpi3.c2{color:light-dark(#5b40a8,#cbb8f5)}
+  .kpi3.c3{color:light-dark(#8a6512,#f2d18a);background:linear-gradient(135deg,light-dark(#fffaef,#231d12),var(--card));border-color:var(--gold2)}
+  .kpi3.c4{color:var(--warn)}
+  .kpi3.money{cursor:default}
+  .kpi3.money b{font-size:24px}
+  .kpi3.money:hover{transform:none}
+  .kpi3::after{display:none}
+  .todo{border:1px solid var(--gold2);background:linear-gradient(135deg,light-dark(#fffaef,#231d12),var(--card))}
+  .todo.on{border-color:var(--g2);box-shadow:0 10px 30px rgba(14,122,95,.22)}
+  /* Menu dọc trái */
+  .nav{background:linear-gradient(180deg,light-dark(#fff,#151d1a),light-dark(#edf7f2,#0f1a16))}
+  .nav button:hover{background:light-dark(#e4f3ec,#16281f)}
+  .nav button.on{background:light-dark(#dcf1e7,#16342a);box-shadow:inset 3px 0 0 var(--g2);color:var(--acc)}
+  .sidebrand .lg{background:linear-gradient(145deg,#0b6650,#19b184);box-shadow:0 6px 16px rgba(14,122,95,.35)}
+  .sidecard{background:linear-gradient(150deg,light-dark(#fffaef,#231d12),light-dark(#fdf0d2,#2e2512));
+    color:light-dark(#6b4e0f,#f2d18a);border:1px solid var(--gold2);box-shadow:0 10px 26px rgba(180,135,31,.18)}
+  .sidecard::after{background:rgba(180,135,31,.10)}
+  .sidecard .t,.sidecard .ln{color:light-dark(#8a6512,#e3c489)}
+  .sidecard b,.sidecard .ln em{color:light-dark(#6b4e0f,#fbe7bb)}
+  .sidecard .ln em{font-variant-numeric:tabular-nums}
+  /* Thẻ hồ sơ */
+  .case{border-color:light-dark(#e7eee9,#243329)}
+  .case:hover{box-shadow:0 14px 30px rgba(10,80,62,.16)}
+  .case:has(.p-run)::before{background:linear-gradient(180deg,#0e7a5f,#17a97f)}
+  .case:has(.p-new)::before{background:#1d6fd0}
+  .case:has(.p-hold)::before{background:var(--gold2)}
+  .case:has(.p-ret)::before{background:#6d4bc4}
+  .fab{box-shadow:0 12px 30px rgba(14,122,95,.45)}
+}
+</style>
 </body>
 </html>
