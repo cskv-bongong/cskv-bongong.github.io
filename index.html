@@ -27,6 +27,23 @@
   header .ten{font-size:var(--c-phu);opacity:.9}
   header button{background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.4);color:#fff;border-radius:var(--bo);padding:var(--k1) var(--k3);cursor:pointer;font-size:var(--c-phu)}
   main{max-width:980px;margin:0 auto;padding:var(--k4)}
+  /* Bố cục: màn hẹp 1 cột; màn rộng (>=1200px) cột trái là bộ lọc, cột phải là kết quả */
+  .bo-cuc{display:grid;grid-template-columns:minmax(0,1fr);grid-template-areas:"loc" "kq" "thon"}
+  .cot-loc{grid-area:loc;min-width:0} .cot-kq{grid-area:kq;min-width:0} .khung-thon{grid-area:thon;min-width:0}
+  @media (min-width:1200px){
+    main:has(#manChinh:not(.hidden)){max-width:1440px;padding:var(--k4) var(--k6)}
+    .bo-cuc{grid-template-columns:420px minmax(0,1fr);grid-template-rows:auto 1fr;grid-template-areas:"loc kq" "loc thon";column-gap:var(--k6);align-items:start}
+    /* Cột bộ lọc đứng yên khi cuộn danh sách; dài quá thì tự cuộn riêng */
+    .cot-loc{display:flex;flex-direction:column}
+    .cot-loc .khung-loc{order:-1} .cot-loc #khungTrang{order:-2}
+    .cot-loc{position:sticky;top:72px;max-height:calc(100vh - 88px);overflow-y:auto;padding-right:var(--k1)}
+    .cot-loc .loc{grid-template-columns:1fr 1fr}
+    .cot-loc .loc .tim{grid-column:1/-1}
+    .cot-loc .so-lieu{grid-template-columns:repeat(2,1fr)}
+    .cot-loc .phan-doan{flex-wrap:wrap}
+    .cot-loc .phan-doan button{flex:1 1 33%;border-bottom:1px solid var(--vien)}
+    .cot-kq .cd{max-width:none}
+  }
 
   #manDangNhap{max-width:360px;margin:64px auto;background:#fff;border:1px solid var(--vien);border-radius:var(--bo-lon);padding:var(--k6);box-shadow:0 2px 12px rgba(0,0,0,.06)}
   #manDangNhap h2{margin:0 0 var(--k1);color:var(--xanh);font-size:var(--c-tde);line-height:1.25}
@@ -187,12 +204,14 @@
   </section>
 
   <section id="manChinh" class="hidden">
+   <div class="bo-cuc">
+    <aside class="cot-loc">
     <div class="the hidden" id="khungTrang">
       <label class="o" for="chonTrang" style="margin-top:0">Làng đang xem</label>
       <select id="chonTrang"></select>
     </div>
 
-    <div class="the">
+    <div class="the khung-tq">
       <h3>Tổng quan</h3>
       <div class="so-lieu">
         <div class="o-so"><div class="nhan">Tổng công dân</div><div class="so" id="sTong">–</div></div>
@@ -204,7 +223,7 @@
       <div class="ghi-chu-tk">Mỗi hồ sơ báo đã tích hợp phải có ảnh minh chứng. Hồ sơ bị phát hiện <b>có vấn đề</b> khi kiểm tra sẽ quay về "còn lại". <span id="sVanDe"></span></div>
     </div>
 
-    <div class="the">
+    <div class="the khung-loc">
       <div class="loc">
         <div class="tim">
           <label class="o" for="q">Họ tên công dân</label>
@@ -247,10 +266,14 @@
       <div class="tom-loc" id="tomLoc"></div>
     </div>
 
-    <div id="ketQua"></div>
-    <button class="nut phu hidden" id="xemThem">Xem thêm</button>
+    </aside>
 
-    <div class="the">
+    <div class="cot-kq">
+      <div id="ketQua"></div>
+      <button class="nut phu hidden" id="xemThem">Xem thêm</button>
+    </div>
+
+    <div class="the khung-thon">
       <details id="khungThon">
         <summary>Số còn lại theo thôn/làng</summary>
         <div class="bang-wrap">
@@ -262,6 +285,7 @@
         <div class="chan">"Còn lại" gồm cả hồ sơ có vấn đề. Bấm vào một dòng để lọc theo thôn đó.</div>
       </details>
     </div>
+   </div>
   </section>
 </main>
 
@@ -330,7 +354,7 @@ function hienManHinh(){
   $('#tenCanBo').classList.toggle('hidden', !daDN);
   $('#nutDangXuat').classList.toggle('hidden', !daDN);
   const nhanTrang = st.dsTrang ? ((st.dsTrang.find(x => x.ten === st.trangChon) || {}).nhan || '') : (st.trang && st.trang !== 'CongDan' ? st.trang : '');
-  $('#tenCanBo').textContent = st.ten + (nhanTrang ? ' · ' + nhanTrang : '') + (laDuyet() ? ' · kiểm tra' : '');
+  $('#tenCanBo').textContent = st.ten + (nhanTrang ? ' · ' + nhanTrang : '') + (st.role === 'admin' ? ' · quản trị' : laDuyet() ? ' · kiểm tra' : '');
   $('#khungTrang').classList.toggle('hidden', !(daDN && st.dsTrang && st.dsTrang.length > 1));
   if (st.dsTrang){
     $('#chonTrang').innerHTML = st.dsTrang.map(x => `<option value="${esc(x.ten)}">${esc(x.nhan)}</option>`).join('');
