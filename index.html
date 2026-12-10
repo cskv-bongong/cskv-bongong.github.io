@@ -31,18 +31,23 @@
   .bo-cuc{display:grid;grid-template-columns:minmax(0,1fr);grid-template-areas:"loc" "kq" "thon"}
   .cot-loc{grid-area:loc;min-width:0} .cot-kq{grid-area:kq;min-width:0} .khung-thon{grid-area:thon;min-width:0}
   @media (min-width:1200px){
-    main:has(#manChinh:not(.hidden)){max-width:1440px;padding:var(--k4) var(--k6)}
+    main:has(#manChinh:not(.hidden)){max-width:none;padding:var(--k4) var(--k6)}
     .bo-cuc{grid-template-columns:420px minmax(0,1fr);grid-template-rows:auto 1fr;grid-template-areas:"loc kq" "loc thon";column-gap:var(--k6);align-items:start}
     /* Cột bộ lọc đứng yên khi cuộn danh sách; dài quá thì tự cuộn riêng */
     .cot-loc{display:flex;flex-direction:column}
     .cot-loc .khung-loc{order:-1} .cot-loc #khungTrang{order:-2}
-    .cot-loc{position:sticky;top:72px;max-height:calc(100vh - 88px);overflow-y:auto;padding-right:var(--k1)}
+    .cot-loc{position:sticky;top:72px;max-height:calc(100vh - 88px);overflow-y:auto;padding-right:var(--k1);scrollbar-width:thin}
     .cot-loc .loc{grid-template-columns:1fr 1fr}
     .cot-loc .loc .tim{grid-column:1/-1}
     .cot-loc .so-lieu{grid-template-columns:repeat(2,1fr)}
     .cot-loc .phan-doan{flex-wrap:wrap}
     .cot-loc .phan-doan button{flex:1 1 33%;border-bottom:1px solid var(--vien)}
     .cot-kq .cd{max-width:none}
+  }
+  /* Màn rất rộng: thẻ công dân xếp 2 cột cho kín khung */
+  @media (min-width:1600px){
+    #ketQua{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--k3);align-items:start}
+    #ketQua > .trong,#ketQua > .khung-cho:first-child{grid-column:1/-1}
   }
 
   #manDangNhap{max-width:360px;margin:64px auto;background:#fff;border:1px solid var(--vien);border-radius:var(--bo-lon);padding:var(--k6);box-shadow:0 2px 12px rgba(0,0,0,.06)}
