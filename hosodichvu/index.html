@@ -1826,6 +1826,12 @@ button:active{transform:translateY(1px) scale(.99)}
 }
 @media (min-width:1280px){
   .wrap.top{grid-template-columns:minmax(250px,.8fr) minmax(0,3.2fr);gap:16px}
+  /* Tài khoản Giám sát không có ô "Cần bạn xử lý" → hàng số liệu dùng hết bề ngang */
+  #todo[hidden]+.kpis{grid-column:1/-1}
+}
+@media (min-width:1024px) and (max-width:1199px){
+  /* Màn hình vừa: ẩn tranh minh hoạ để không đè lên lời chào */
+  .band::after{display:none}
 }
 </style>
 </body>
