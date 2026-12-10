@@ -1149,7 +1149,55 @@ const kb=n=>n>=1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024
 const toB64=f=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]||'');r.onerror=()=>no(new Error('Không đọc được file "'+f.name+'"'));r.readAsDataURL(f)});
 async function fileBlob(id,fid){const r=await call('getFile',{id,fid});const f=r&&r.file;if(!f||!f.data)throw new Error('Không tải được file');
   const bin=atob(f.data),u8=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u8[i]=bin.charCodeAt(i);
-  return {name:f.name,mime:f.mime,url:URL.createObjectURL(new Blob([u8],{type:f.mime}))}}
+  return {name:f.name,mime:f.mime,bytes:u8,url:URL.createObjectURL(new Blob([u8],{type:f.mime}))}}
+// Trình đọc PDF (pdf.js) chỉ tải về khi mở file PDF lần đầu, sau đó máy tự nhớ
+async function loadPdfJs(){
+  if(window.pdfjsLib)return window.pdfjsLib;
+  await new Promise((ok,no)=>{const sc=document.createElement('script');sc.src='pdfjs/pdf.min.js';
+    sc.onload=ok;sc.onerror=()=>no(new Error('Không tải được trình đọc PDF, kiểm tra lại mạng'));document.head.appendChild(sc)});
+  if(!window.pdfjsLib)throw new Error('Không tải được trình đọc PDF');
+  window.pdfjsLib.GlobalWorkerOptions.workerSrc='pdfjs/pdf.worker.min.js';
+  return window.pdfjsLib;
+}
+const PDF_TRANG_TOI_DA=30;
+// Vẽ từng trang PDF ra ảnh để xem ngay trong app (app Android không tự mở được PDF)
+async function renderPdf(bytes,box,msg){
+  const lib=await loadPdfJs();
+  const doc=await lib.getDocument({data:bytes}).promise;
+  const n=Math.min(doc.numPages,PDF_TRANG_TOI_DA);
+  for(let i=1;i<=n;i++){
+    if(!document.body.contains(box))return;            // người dùng đã bấm quay lại
+    if(msg)msg.textContent='Đang mở trang '+i+'/'+doc.numPages+'…';
+    const pg=await doc.getPage(i),v1=pg.getViewport({scale:1});
+    const rong=box.clientWidth||360,ti=Math.min(2,window.devicePixelRatio||1);
+    const vp=pg.getViewport({scale:(rong/v1.width)*ti});
+    const cv=document.createElement('canvas');cv.width=vp.width;cv.height=vp.height;
+    cv.style.cssText='width:100%;display:block;margin-bottom:10px;border-radius:8px;background:#fff';
+    box.appendChild(cv);
+    await pg.render({canvasContext:cv.getContext('2d'),viewport:vp}).promise;
+  }
+  if(msg)msg.textContent=doc.numPages>n?'Chỉ xem được '+n+' trang đầu trong '+doc.numPages+' trang. Mở trên máy tính để xem đủ và in.':'';
+}
+// Trong bản APK và trên điện thoại: mở cửa sổ mới sẽ không có nút quay lại, nên xem file ngay trong app
+const inApp=()=>!!window.Capacitor||!window.matchMedia('(min-width:1024px)').matches;
+async function viewInApp(id,fid,name){
+  // Bản APK không tải file về máy được (khung web của app không có chỗ lưu), nên chỉ hiện nút Tải về khi mở bằng trình duyệt
+  const back=`<div class="row"><button class="b2" data-a="back">Quay lại hồ sơ</button>${window.Capacitor?'':`<button class="b2" data-a="dlFile" data-f="${esc(fid)}">Tải về</button>`}</div>`;
+  openDlg(head(esc(name||'File kết quả'),'File kết quả của hồ sơ','Quay lại','back')+`<div class="db"><p class="hint" id="fvMsg">Đang tải file…</p><div id="fvBox"></div>${back}</div>`);
+  let f;
+  try{f=await fileBlob(id,fid)}
+  catch(err){const m=$('fvMsg');if(m)m.textContent='Không tải được file: '+err.message;return}
+  const box=$('fvBox'),msg=$('fvMsg');if(!box)return; // người dùng đã bấm quay lại
+  if(f.mime==='application/pdf'){
+    msg.textContent='Đang mở file PDF…';
+    try{await renderPdf(f.bytes,box,msg)}
+    catch(err){if(document.body.contains(box))msg.textContent='Không mở được file PDF: '+err.message+'. Anh mở hồ sơ này trên máy tính để xem và in.'}
+  }else{
+    msg.textContent='';
+    box.innerHTML=`<img src="${f.url}" alt="${esc(f.name)}" style="width:100%;border-radius:12px;background:#fff">`;
+  }
+  setTimeout(()=>URL.revokeObjectURL(f.url),9e5);
+}
 // Khối file kết quả: B (hoặc giám sát làm thay) đính kèm ở bước bàn giao, A xem và in khi trả cho dân
 function fileBox(c,role){
   const fs=filesOf(c),can=canAttach(role,c),must=needAttach(c,types);
@@ -1549,7 +1597,9 @@ dlg.addEventListener('click',async e=>{
       for(const f of list)files.push({name:f.name,mime:f.type,data:await toB64(f)});
       await call('upload',{id,files});toast('Đã đính kèm '+files.length+' file');detail(id);return}
     if(a==='delFile'){if(sure(b,'df'+b.dataset.f,'Bấm lần nữa để bỏ')){await call('delFile',{id,fid:b.dataset.f});toast('Đã bỏ file đính kèm');detail(id)}return}
-    if(a==='viewFile'){const w=window.open('','_blank'); // mở cửa sổ ngay khi người dùng bấm, nếu chờ tải xong mới mở sẽ bị chặn
+    if(a==='viewFile'){const cv=cases.find(x=>x.id===id),fv=filesOf(cv).find(x=>x.fid===b.dataset.f)||{};
+      if(inApp())return viewInApp(id,b.dataset.f,fv.name);
+      const w=window.open('','_blank'); // trên máy tính: mở cửa sổ ngay khi người dùng bấm, nếu chờ tải xong mới mở sẽ bị chặn
       if(!w)throw new Error('Trình duyệt đang chặn mở cửa sổ mới. Hãy bấm "Tải về" rồi mở file để in.');
       w.document.write('<!doctype html><meta charset="utf-8"><title>Đang mở file…</title><p style="font:16px system-ui,sans-serif;padding:24px">Đang tải file…</p>');
       try{const f=await fileBlob(id,b.dataset.f),pdf=f.mime==='application/pdf';
