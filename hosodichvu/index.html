@@ -896,7 +896,7 @@ function clearCache(){try{Object.keys(localStorage).filter(k=>k.indexOf('qlhs2-c
 
 // ---------- Gọi máy chủ ----------
 async function call(action,data={}){
-  const bt=setTimeout(()=>{$('busy').hidden=false},180); // chỉ hiện khi gọi lâu, tránh nhấp nháy
+  const bt=setTimeout(()=>{keepTop();$('busy').hidden=false},180); // chỉ hiện khi gọi lâu, tránh nhấp nháy
   try{
     let r;
     if(!apiUrl){r=JSON.parse(JSON.stringify(demo(action,data)))}
@@ -947,6 +947,7 @@ function showErr(form,boxId,msg){
 // Hộp xác nhận cho việc không lùi lại được: nêu rõ hồ sơ nào
 function ask(title,text,okLabel,onOk){
   const d=$('dlg2');
+  outOf(d);
   d.innerHTML=`<div class="dh"><div><h2>${esc(title)}</h2></div></div><div class="db"><p>${esc(text)}</p>
    <div class="row"><button class="b2" data-no>Giữ lại</button><button class="b3" data-yes>${esc(okLabel)}</button></div></div>`;
   d.onclick=e=>{const y=e.target.closest('[data-yes]'),n=e.target.closest('[data-no]');
@@ -955,7 +956,13 @@ function ask(title,text,okLabel,onOk){
   if(!d.open)d.showModal();
   const b=d.querySelector('[data-no]');if(b)b.focus();
 }
-function toast(t){const e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('on'),2600)}
+// Hộp thoại mở bằng showModal được trình duyệt vẽ ở lớp trên cùng. Thông báo và thanh đang tải
+// nằm ở lớp thường nên bị che hẳn. Cách chữa: gắn chúng vào hộp thoại đang mở.
+function topLayer(){const d2=$('dlg2'),d=$('dlg');return d2&&d2.open?d2:(d&&d.open?d:document.body)}
+function keepTop(){const p=topLayer();[$('toast'),$('busy')].forEach(el=>{if(el&&el.parentNode!==p)p.appendChild(el)})}
+// Gỡ ra khỏi hộp thoại trước khi vẽ lại ruột hộp, không thì bị xoá mất
+function outOf(d){[$('toast'),$('busy')].forEach(el=>{if(el&&d.contains(el))document.body.appendChild(el)})}
+function toast(t){const e=$('toast');e.textContent=t;keepTop();e.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('on'),2600)}
 
 // ---------- Đăng nhập ----------
 function showLogin(){
@@ -1128,6 +1135,7 @@ function openDlg(html){
     const a=document.activeElement;
     backSel=a&&a.classList&&a.classList.contains('case')&&a.dataset.id?'.case[data-id="'+a.dataset.id+'"]':(a&&a.id?'#'+a.id:null);
   }
+  outOf(dlg);
   dlg.innerHTML=html;
   if(!dlg.open){dlg.showModal();try{history.pushState({dlg:1},'')}catch(e){}}
   dlg.scrollTop=0;
@@ -1140,6 +1148,8 @@ dlg.addEventListener('close',()=>{try{if(history.state&&history.state.dlg){skipP
 function close(){if(dlg.open)dlg.close();render()}
 dlg.addEventListener('click',e=>{if(e.target===dlg)close()});
 dlg.addEventListener('close',render);
+dlg.addEventListener('close',keepTop);
+$('dlg2').addEventListener('close',keepTop);
 dlg.addEventListener('close',()=>{if(!backSel)return;const el=document.querySelector(backSel);backSel=null;if(el)try{el.focus()}catch(e){}});
 const head=(t,s,btn='Đóng',a='close')=>`<div class="dh"><div><h2>${t}</h2><p>${s}</p></div><button class="x" data-a="${a}">${btn}</button></div>`;
 let armed=null;
