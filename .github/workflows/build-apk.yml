@@ -15,12 +15,17 @@ on:
     paths:
       - 'hosodichvu/android/**'
       - '.github/workflows/build-apk.yml'
-# Chỉ cần quyền đọc: APK chưa ký được lưu ở mục Artifacts của lần chạy, không commit vào kho nữa
+# Quyền ghi chỉ để đăng bản đã ký lên mục Releases (không commit gì vào kho)
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      # Có khóa ký trong Secrets thì ký APK; không có thì chỉ ra bản chưa ký như cũ
+      CO_KHOA: ${{ secrets.HOSO_KEYSTORE_B64 != '' }}
+      # Dấu vân tay SHA-256 của chứng chỉ "Ho so" (bản 1.1). Khóa khác dấu này thì dừng, không ra APK sai khóa
+      VAN_TAY: 42fc0eb87911096b86eb7e437c31a5413413db0206aae822a17167b057f754ef
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -53,3 +58,47 @@ jobs:
           name: ho-so-unsigned
           path: hosodichvu/android/android/app/build/outputs/apk/release/app-release-unsigned.apk
           retention-days: 30
+      - name: Ky APK bang khoa cu (alias hoso)
+        if: env.CO_KHOA == 'true'
+        env:
+          HOSO_KEYSTORE_B64: ${{ secrets.HOSO_KEYSTORE_B64 }}
+          HOSO_KEYSTORE_PASS: ${{ secrets.HOSO_KEYSTORE_PASS }}
+          HOSO_KEY_PASS: ${{ secrets.HOSO_KEY_PASS }}
+        run: |
+          set -euo pipefail
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          KS="$RUNNER_TEMP/hoso.keystore"
+          printf '%s' "$HOSO_KEYSTORE_B64" | tr -d ' \r\n' | base64 -d > "$KS"
+          # Mật khẩu khóa bỏ trống thì dùng chung mật khẩu kho khóa
+          if [ -z "${HOSO_KEY_PASS:-}" ]; then export HOSO_KEY_PASS="$HOSO_KEYSTORE_PASS"; fi
+          OUT=hosodichvu/android/android/app/build/outputs/apk/release
+          "$BT/zipalign" -p -f 4 "$OUT/app-release-unsigned.apk" "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" sign --ks "$KS" --ks-key-alias hoso \
+            --ks-pass env:HOSO_KEYSTORE_PASS --key-pass env:HOSO_KEY_PASS \
+            --out "$RUNNER_TEMP/ho-so.apk" "$RUNNER_TEMP/aligned.apk"
+          rm -f "$KS"
+          VT=$("$BT/apksigner" verify --print-certs "$RUNNER_TEMP/ho-so.apk" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
+          if [ "$VT" != "$VAN_TAY" ]; then
+            echo "::error::Khoa trong Secrets KHONG phai khoa cu cua app Ho so. APK nay se khong cai de duoc len ban 1.1 nen dung lai."
+            exit 1
+          fi
+          mkdir -p ky && cp "$RUNNER_TEMP/ho-so.apk" ky/ho-so.apk
+          VN=$(sed -n 's/.*versionName "\(.*\)".*/\1/p' hosodichvu/android/android/app/build.gradle | head -1)
+          echo "VN=$VN" >> "$GITHUB_ENV"
+          echo "Da ky ban $VN bang dung khoa cu."
+      - name: Luu ban da ky (muc Artifacts)
+        if: env.CO_KHOA == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ho-so-da-ky
+          path: ky/ho-so.apk
+          retention-days: 30
+      - name: Dang ban da ky len Releases (chi khi o nhanh main)
+        if: env.CO_KHOA == 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="ho-so-v${VN}-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" ky/ho-so.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "App Hồ sơ bản ${VN}" \
+            --notes "Bản cài đặt đã ký. Tải file ho-so.apk rồi cài đè lên bản cũ. Link luôn trỏ bản mới nhất: https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/ho-so.apk"
