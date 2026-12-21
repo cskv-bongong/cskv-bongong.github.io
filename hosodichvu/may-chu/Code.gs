@@ -402,6 +402,44 @@ function viewPres(pres, role) {
     return {id: p.id, name: p.name, phone: p.phone, type: p.type, group: p.group, status: p.status};
   });
 }
+// ===== CHỐT TIỀN BÀN GIAO PHẦN CHI =====
+// Mỗi tuần (thứ Hai → Chủ nhật), tiền chi của hồ sơ tiếp nhận trong tuần được bàn giao cho cán bộ
+// từng nhóm thủ tục. Chốt theo từng nhóm, chốt được nhiều lần: phần đã chốt khóa lại, hồ sơ phát
+// sinh thêm sau đó hiện ở cột "chưa chốt" để chốt tiếp.
+function weekMon(s) {
+  var d = new Date(Date.UTC(+String(s).slice(0, 4), +String(s).slice(5, 7) - 1, +String(s).slice(8, 10)));
+  return addDaysYmd(s, -((d.getUTCDay() + 6) % 7));
+}
+function round2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
+// Tổng tiền chi theo nhóm của một tuần (bỏ hồ sơ đã xóa tạm, tính theo ngày tiếp nhận)
+function chiTuan(cases, week) {
+  var out = {};
+  (cases || []).forEach(function (c) {
+    if (c.deleted === true || c.deleted === 'true') return;
+    var r = str(c.received);
+    if (!isYmd(r) || weekMon(r) !== week) return;
+    var g = str(c.group) || 'Khác';
+    out[g] = round2((out[g] || 0) + (Number(c.cost) || 0));
+  });
+  return out;
+}
+function daChot(locks, week, group) {
+  var s = 0;
+  (locks || []).forEach(function (x) { if (str(x.week) === week && str(x.group) === group) s += Number(x.amount) || 0; });
+  return round2(s);
+}
+function coreLock(locks, cases, me, d, at, today) {
+  if (me.role !== 'B') throw new Error('Chỉ tài khoản toàn quyền được chốt tiền bàn giao');
+  var week = str(d.week), group = str(d.group);
+  if (!isYmd(week) || weekMon(week) !== week) throw new Error('Tuần cần chốt không hợp lệ');
+  if (week > str(today)) throw new Error('Chưa đến tuần này nên chưa chốt được');
+  if (!group) throw new Error('Thiếu tên nhóm thủ tục');
+  var con = round2((chiTuan(cases, week)[group] || 0) - daChot(locks, week, group));
+  if (con <= 0) throw new Error('Nhóm ' + group + ' trong tuần này không còn tiền chưa chốt (có thể người khác vừa chốt). Hãy tải lại.');
+  var l = {id: newId(), week: week, group: group, amount: con, by: me.name, at: at, note: lim(d.note, 'note', 'Ghi chú')};
+  locks.unshift(l);
+  return l;
+}
 // ===== HẾT LÕI =====
 
 
@@ -411,6 +449,7 @@ var H_USER = ['username','name','role','salt','hash','active'];
 var H_TYPE = ['name','days','group','fee','cost','attach'];
 var H_LOG = ['time','username','result','note','role'];
 var H_CAL = ['date','kind','name'];
+var H_LOCK = ['id','week','group','amount','by','at','note'];
 
 function book_() { return SHEET_ID ? SpreadsheetApp.openById(SHEET_ID) : SpreadsheetApp.getActiveSpreadsheet(); }
 function sheet_(name, headers) {
@@ -543,6 +582,13 @@ function loadPres_() {
     return p;
   }).reverse();
 }
+// Chốt tiền bàn giao phần chi (trang ChotChi): mỗi dòng là một lần chốt của một nhóm trong một tuần
+var _locks = null;
+function loadLocks_() {
+  if (!_locks) _locks = rows_('ChotChi', H_LOCK).map(function (x) { x.amount = Number(x.amount) || 0; return x; }).reverse();
+  return _locks;
+}
+function cleanLock_(l) { var o = {}; H_LOCK.forEach(function (h) { o[h] = l[h]; }); return o; }
 function cleanPre_(p) { var o = {}; H_PRE.forEach(function (h) { o[h] = p[h]; }); return o; }
 function savePre_(p) { writeRow_('HoSoThieu', H_PRE, p, p._row); }
 function loadTypes_() {
@@ -617,6 +663,7 @@ function clean_(c) { var o = {}; H_CASE.forEach(function (h) { o[h] = c[h]; }); 
 function caiDat() {
   sheet_('HoSo', H_CASE);
   sheet_('HoSoThieu', H_PRE);
+  sheet_('ChotChi', H_LOCK);
   loadCal_();
   var types = rows_('ThuTuc', H_TYPE);
   // Chưa có thủ tục, hoặc danh sách cũ chưa chia nhóm → nạp danh sách mẫu theo nhóm
@@ -852,6 +899,12 @@ function handle_(d) {
       res.pre = corePreAct(pres, me, d, nowStr_()); savePre_(res.pre);
       if (d.act === 'huy') logLogin_(me.username, 'Hủy hồ sơ thiếu', res.pre.name + ' – ' + res.pre.type + ' | Lý do: ' + str(d.note), me.role);
       break;
+    case 'lock':
+      var nlk = coreLock(loadLocks_(), cases, me, d, nowStr_(), today_());
+      writeRow_('ChotChi', H_LOCK, nlk);
+      res.lock = cleanLock_(nlk);
+      logLogin_(me.username, 'Chốt tiền bàn giao', 'Tuần ' + nlk.week.split('-').reverse().join('/') + ' · nhóm ' + nlk.group + ' · ' + nlk.amount + 'k', me.role);
+      break;
     case 'saveTypes':
       if (me.role === 'A') throw new Error('Chỉ tài khoản toàn quyền được làm việc này');
       if (!(d.types || []).some(function (t) { return str(t.name); })) throw new Error('Cần ít nhất 1 thủ tục');
@@ -974,6 +1027,7 @@ function handle_(d) {
   res.pres = viewPres(pres.map(cleanPre_), me.role);
   res.types = loadTypes_().map(view);
   res.cal = loadCal_();
+  if (me.role !== 'A') res.locks = loadLocks_().map(cleanLock_);
   if (res.case) res.case = view(res.case);
   if (me.role === 'B') res.users = users_().filter(function (x) { return x.role !== 'C'; }).map(pubUser_);
   return res;

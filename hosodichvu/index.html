@@ -242,6 +242,11 @@ textarea{min-height:70px;resize:vertical}
 .rtab thead th{color:var(--mut);font-weight:600;font-size:12px}
 .rtab .gr td{background:light-dark(#eaf1fc,#1a273c);font-weight:700}
 .rtab .tot td{font-weight:700;border-top:2px solid var(--ink)}
+.rtab td.cmoney{color:var(--warn);font-weight:700}
+.crow{display:flex;flex-wrap:wrap;gap:8px}
+.crow .chotb{width:auto;margin:0;flex:1 1 220px}
+.rtab .cdone{font-size:12px;color:light-dark(#11734a,#8fe0bb);font-weight:700}
+.rtab .cwait{font-size:12px;color:var(--mut)}
 .rscroll{overflow-x:auto;border:1px solid var(--line);border-radius:14px}
 .urow{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px;display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
 .toast{position:fixed;left:50%;bottom:calc(150px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:20;max-width:90vw}
@@ -787,6 +792,44 @@ function viewPres(pres, role) {
     return {id: p.id, name: p.name, phone: p.phone, type: p.type, group: p.group, status: p.status};
   });
 }
+// ===== CHỐT TIỀN BÀN GIAO PHẦN CHI =====
+// Mỗi tuần (thứ Hai → Chủ nhật), tiền chi của hồ sơ tiếp nhận trong tuần được bàn giao cho cán bộ
+// từng nhóm thủ tục. Chốt theo từng nhóm, chốt được nhiều lần: phần đã chốt khóa lại, hồ sơ phát
+// sinh thêm sau đó hiện ở cột "chưa chốt" để chốt tiếp.
+function weekMon(s) {
+  var d = new Date(Date.UTC(+String(s).slice(0, 4), +String(s).slice(5, 7) - 1, +String(s).slice(8, 10)));
+  return addDaysYmd(s, -((d.getUTCDay() + 6) % 7));
+}
+function round2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
+// Tổng tiền chi theo nhóm của một tuần (bỏ hồ sơ đã xóa tạm, tính theo ngày tiếp nhận)
+function chiTuan(cases, week) {
+  var out = {};
+  (cases || []).forEach(function (c) {
+    if (c.deleted === true || c.deleted === 'true') return;
+    var r = str(c.received);
+    if (!isYmd(r) || weekMon(r) !== week) return;
+    var g = str(c.group) || 'Khác';
+    out[g] = round2((out[g] || 0) + (Number(c.cost) || 0));
+  });
+  return out;
+}
+function daChot(locks, week, group) {
+  var s = 0;
+  (locks || []).forEach(function (x) { if (str(x.week) === week && str(x.group) === group) s += Number(x.amount) || 0; });
+  return round2(s);
+}
+function coreLock(locks, cases, me, d, at, today) {
+  if (me.role !== 'B') throw new Error('Chỉ tài khoản toàn quyền được chốt tiền bàn giao');
+  var week = str(d.week), group = str(d.group);
+  if (!isYmd(week) || weekMon(week) !== week) throw new Error('Tuần cần chốt không hợp lệ');
+  if (week > str(today)) throw new Error('Chưa đến tuần này nên chưa chốt được');
+  if (!group) throw new Error('Thiếu tên nhóm thủ tục');
+  var con = round2((chiTuan(cases, week)[group] || 0) - daChot(locks, week, group));
+  if (con <= 0) throw new Error('Nhóm ' + group + ' trong tuần này không còn tiền chưa chốt (có thể người khác vừa chốt). Hãy tải lại.');
+  var l = {id: newId(), week: week, group: group, amount: con, by: me.name, at: at, note: lim(d.note, 'note', 'Ghi chú')};
+  locks.unshift(l);
+  return l;
+}
 // ===== HẾT LÕI =====
 
 </script>
@@ -808,7 +851,7 @@ const ls={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return 
 const FIXED_API=window.QLHS_API||'';
 let apiUrl=FIXED_API||ls.get('qlhs2-api')||'';
 let sess=ls.get('qlhs2-sess');
-let cases=[],pres=[],types=[],users=[],cal=JSON.parse(JSON.stringify(LICH_MAC_DINH));
+let cases=[],pres=[],types=[],users=[],locks=[],cal=JSON.parse(JSON.stringify(LICH_MAC_DINH));
 let filter='todo',q='',ft='',fg='';
 let fd={k:'received',a:'',b:'',by:'',as:''}; // lọc theo ngày và người
 const groupsOf=()=>{const g=[];types.forEach(t=>{const n=t.group||'Khác';if(g.indexOf(n)<0)g.push(n)});return g};
@@ -852,6 +895,7 @@ function demo(action,d){
     case 'addPre':res.pre=corePreCreate(s.pres=s.pres||[],me,d,now(),s.types);break;
     case 'updatePre':res.pre=corePreUpdate(s.pres=s.pres||[],me,d,now());break;
     case 'actPre':res.pre=corePreAct(s.pres=s.pres||[],me,d,now());break;
+    case 'lock':res.lock=coreLock(s.locks=s.locks||[],s.cases,me,d,now(),today());break;
     case 'saveCal':B();s.cal=(d.cal||[]).map(x=>({date:str(x.date),kind:x.kind==='lambu'?'lambu':'nghi',name:str(x.name)})).filter(x=>isYmd(x.date)).sort((a,b)=>a.date<b.date?-1:1);break;
     case 'update':res.case=coreUpdate(s.cases,me,d,now());break;
     case 'act':res.case=coreAct(s.cases,me,d,now(),s.types);break;
@@ -885,15 +929,15 @@ function demo(action,d){
     default:throw new Error('Thao tác không hợp lệ');
   }
   ls.set(DKEY,s);
-  if(action!=='login'){const f=me.role==='A'?hideCost:(x=>x);res.cases=viewCases(s.cases,me.role);res.pres=viewPres(s.pres||[],me.role);res.types=s.types.map(f);res.cal=s.cal||LICH_MAC_DINH;if(res.case)res.case=f(res.case);if(me.role==='B')res.users=s.users.filter(u=>u.role!=='C').map(pub)}
+  if(action!=='login'){const f=me.role==='A'?hideCost:(x=>x);res.cases=viewCases(s.cases,me.role);res.pres=viewPres(s.pres||[],me.role);res.types=s.types.map(f);res.cal=s.cal||LICH_MAC_DINH;if(res.case)res.case=f(res.case);if(me.role==='B')res.users=s.users.filter(u=>u.role!=='C').map(pub);if(me.role!=='A')res.locks=s.locks||[]}
   return res;
 }
 
 // ---------- Lưu tạm trên máy (mở app hiện dữ liệu ngay) ----------
 let since=0;
 const cacheKey=()=>sess&&sess.user?'qlhs2-cache-'+sess.user.username:'';
-function saveCache(){if(apiUrl&&cacheKey())ls.set(cacheKey(),{cases,pres,types,users,cal,since,at:Date.now()})}
-function loadCache(){const c=cacheKey()&&ls.get(cacheKey());if(c&&c.cases){cases=c.cases;pres=c.pres||[];types=c.types||[];users=c.users||[];if(c.cal)cal=c.cal;since=c.since||0;return true}return false}
+function saveCache(){if(apiUrl&&cacheKey())ls.set(cacheKey(),{cases,pres,types,users,locks,cal,since,at:Date.now()})}
+function loadCache(){const c=cacheKey()&&ls.get(cacheKey());if(c&&c.cases){cases=c.cases;pres=c.pres||[];types=c.types||[];users=c.users||[];locks=c.locks||[];if(c.cal)cal=c.cal;since=c.since||0;return true}return false}
 function clearCache(){try{Object.keys(localStorage).filter(k=>k.indexOf('qlhs2-cache-')===0).forEach(k=>localStorage.removeItem(k))}catch(e){}}
 
 // ---------- Gọi máy chủ ----------
@@ -916,7 +960,7 @@ async function call(action,data={}){
         if(miss)since=0; // thiếu dữ liệu: lần sau tải lại toàn bộ
         else if(r.now)since=r.now;
       }else{cases=r.cases;if(r.now)since=r.now}
-      types=r.types||types;users=r.users||users;cal=r.cal||cal;if(r.pres)pres=r.pres;saveCache();
+      types=r.types||types;users=r.users||users;cal=r.cal||cal;if(r.pres)pres=r.pres;if(r.locks)locks=r.locks;saveCache();
     }
     return r;
   }catch(e){
@@ -982,7 +1026,7 @@ async function doLogin(username,password){
 }
 $('loginForm').onsubmit=e=>{e.preventDefault();const f=e.target,pw=f.password.value;f.password.value='';doLogin(f.username.value.trim(),pw)};
 document.querySelectorAll('[data-demo]').forEach(b=>b.onclick=()=>doLogin(b.dataset.demo,'123'));
-function logout(expired){if(expired!==true&&sess&&apiUrl){const t=sess.token;fetch(apiUrl,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'logout',token:t})}).catch(()=>{})}clearInterval(timer);clearCache();since=0;sess=null;ls.del('qlhs2-sess');ls.del('qlhs2-last');cases=[];pres=[];types=[];users=[];showLogin();if(expired===true)$('loginErr').textContent='Phiên đăng nhập hết hạn, hãy đăng nhập lại.'}
+function logout(expired){if(expired!==true&&sess&&apiUrl){const t=sess.token;fetch(apiUrl,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'logout',token:t})}).catch(()=>{})}clearInterval(timer);clearCache();since=0;sess=null;ls.del('qlhs2-sess');ls.del('qlhs2-last');cases=[];pres=[];types=[];users=[];locks=[];showLogin();if(expired===true)$('loginErr').textContent='Phiên đăng nhập hết hạn, hãy đăng nhập lại.'}
 $('outBtn').onclick=logout;
 
 // Tự đăng xuất khi lâu không dùng (bảo vệ dữ liệu nếu mất điện thoại)
@@ -1003,7 +1047,7 @@ async function start(){
   $('who').textContent=u.name||u.username; // chỉ hiện tên, vai trò vẫn giữ trong sess.user.role
   $('modeLine').textContent=apiUrl?'':'Chế độ dùng thử: dữ liệu chỉ lưu trên máy này';
   $('modeLine').hidden=!!apiUrl;
-  cases=[];pres=[];types=[];users=[];since=0;
+  cases=[];pres=[];types=[];users=[];locks=[];since=0;
   const had=loadCache();
   render();
   try{await call('list');render()}catch(e){toast(had?'Đang hiện dữ liệu lưu lần trước. '+e.message:e.message)}
@@ -1358,6 +1402,49 @@ function rpSet(mode,base){
   else rp={mode,a:rp.a||addDays(today(),-29),b:rp.b||today()};
 }
 const doneOf=c=>c.status!=='DA_TRA'?'':(c.doneDate||atToDate((c.log.slice().reverse().find(x=>/^Đã trả kết quả/.test(x.text))||{}).at));
+// ---------- Bảng chốt tiền bàn giao phần chi (theo tuần, theo nhóm) ----------
+// Gom theo đúng quy tắc của máy chủ (ngày tiếp nhận, nhóm ghi trong hồ sơ) để con số "chưa chốt" khớp nhau
+function chotGom(week){
+  const g={};
+  live().forEach(c=>{
+    const r=str(c.received);
+    if(!isYmd(r)||weekMon(r)!==week)return;
+    const gr=str(c.group)||'Khác',o=g[gr]||(g[gr]={chi:0,n:0,ts:{},order:[]});
+    o.n++;o.chi=round2(o.chi+(+c.cost||0));
+    const tn=str(c.type)||'(không rõ)';
+    if(!o.ts[tn]){o.ts[tn]={n:0,chi:0};o.order.push(tn)}
+    o.ts[tn].n++;o.ts[tn].chi=round2(o.ts[tn].chi+(+c.cost||0));
+  });
+  return g;
+}
+function chotBox(week){
+  if(sess.user.role==='A')return '';
+  const g=chotGom(week),isB=sess.user.role==='B';
+  const names=groupsOf().filter(x=>g[x]);Object.keys(g).forEach(x=>{if(names.indexOf(x)<0)names.push(x)});
+  locks.forEach(l=>{if(str(l.week)===week&&names.indexOf(str(l.group))<0)names.push(str(l.group))});
+  const show=names.filter(x=>(g[x]&&g[x].chi>0)||daChot(locks,week,x)>0);
+  let tChi=0,tDa=0;const con1={};
+  const body=show.map(x=>{
+    const o=g[x]||{chi:0,n:0,ts:{},order:[]},da=daChot(locks,week,x),con=round2(o.chi-da);
+    tChi=round2(tChi+o.chi);tDa=round2(tDa+da);con1[x]=con;
+    return `<tr class="gr"><td>${esc(x)}${con<=0&&da>0?' <span class="cdone">đã chốt xong</span>':''}</td><td>${o.n}</td><td>${money(o.chi)}</td><td>${money(da)}</td><td class="${con>0?'cmoney':''}">${money(con)}</td></tr>`
+      +o.order.filter(t=>o.ts[t].n).map(t=>`<tr><td>${esc(t)}</td><td>${o.ts[t].n}</td><td>${money(o.ts[t].chi)}</td><td colspan="2"></td></tr>`).join('');
+  }).join('');
+  const canChot=show.filter(x=>con1[x]>0);
+  const tCon=round2(tChi-tDa);
+  const his=locks.filter(l=>str(l.week)===week);
+  return `<h3 style="font-size:16px">Chốt tiền bàn giao (phần chi) – tuần này</h3>
+   <div class="kpi"><div><span>Tiền chi cả tuần</span><b>${money(tChi)}</b></div><div><span>Đã chốt bàn giao</span><b>${money(tDa)}</b></div>
+    <div class="${tCon>0?'w':'m'}"><span>Chưa chốt</span><b>${money(tCon)}</b></div></div>
+   ${show.length?`<div class="rscroll"><table class="rtab"><thead><tr><th>Nhóm / thủ tục</th><th>Hồ sơ</th><th>Tiền chi</th><th>Đã chốt</th><th>Chưa chốt</th></tr></thead>
+   <tbody>${body}</tbody></table></div>
+   <p class="hint swipe" style="margin:0">Bảng nhiều cột: vuốt ngang trong bảng để xem hết.</p>
+   ${canChot.length?(isB?`<div class="crow">${canChot.map(x=>`<button class="b1 chotb" data-a="chot" data-g="${esc(x)}">Chốt nhóm ${esc(x)} · ${money(con1[x])}</button>`).join('')}</div>`
+     :`<p class="hint" style="margin:0">Còn ${canChot.length} nhóm chưa chốt. Chỉ tài khoản toàn quyền được bấm chốt.</p>`):''}`
+   :'<p class="hint" style="margin:0">Tuần này chưa có hồ sơ nào phát sinh tiền chi.</p>'}
+   ${his.length?`<div class="log">${his.map(l=>`<div><time>${esc(l.at)} · ${esc(l.by)}</time>Chốt nhóm ${esc(l.group)}: ${money(l.amount)}</div>`).join('')}</div>`:''}
+   <p class="hint" style="margin:0">Tiền chi tính theo bảng giá thủ tục của hồ sơ tiếp nhận trong tuần (thứ Hai – Chủ nhật), không gồm thực chi của hồ sơ thiếu. Chốt riêng từng nhóm; phần đã chốt khóa lại, hồ sơ nhận thêm sau đó hiện ở cột "Chưa chốt" để chốt tiếp.</p>`;
+}
 function report(){
   if(!rp.a)rpSet('week');
   const A=rp.a,Bd=rp.b,inR=x=>x&&x>=A&&x<=Bd;
@@ -1398,6 +1485,8 @@ function report(){
    :`<div class="rp-nav"><button data-a="rpStep" data-k="-1" aria-label="Kỳ trước">‹ Trước</button><span class="lbl">${lbl}</span><button data-a="rpStep" data-k="1" aria-label="Kỳ sau">Sau ›</button></div>`}
    <h3 style="font-size:16px">Tiền theo bảng giá thủ tục (theo ngày tiếp nhận)</h3>
    <div class="kpi"><div class="m"><span>Tổng nhận</span><b>${money(T.fee)}</b></div><div><span>Tổng chi</span><b>${money(T.cost)}</b></div><div class="m"><span>Chênh lệch</span><b>${money(T.fee-T.cost)}</b></div></div>
+   ${rp.mode==='week'?chotBox(A):(sess.user.role==='A'?'':`<h3 style="font-size:16px">Chốt tiền bàn giao (phần chi)</h3>
+   <p class="hint" style="margin:0">Bảng chốt tiền bàn giao tính theo tuần. Bấm <b>Theo tuần</b> ở trên để xem và chốt.</p>`)}
    <h3 style="font-size:16px">Doanh thu theo bộ phận</h3>
    <div class="kpi"><div class="m"><span>Doanh thu A (tiếp nhận &amp; trả)</span><b>${money(dtA)}</b></div>
     <div class="m"><span>Doanh thu B (hồ sơ thiếu)</span><b>${money(dtB)}</b></div>
@@ -1609,6 +1698,11 @@ dlg.addEventListener('click',async e=>{
     if(a==='logoutAll'){ask('Đăng xuất mọi thiết bị?','Mọi máy khác đang đăng nhập (trừ máy này) sẽ bị đăng xuất ngay và phải đăng nhập lại.','Đăng xuất tất cả',
       async()=>{try{const r=await call('logoutAll');toast('Đã đăng xuất '+(r.revoked||0)+' phiên trên các máy khác')}catch(err){toast(err.message)}});return}
     if(a==='loginLog'){const r=await call('loginLog');$('logBox').innerHTML=(r.log||[]).map(x=>`<div style="${/^Xóa|^Khôi phục/.test(x.result)?'border-left-color:var(--warn)':''}"><time>${esc(x.time)} · ${esc(x.username)}${x.role?' ('+esc(x.role)+')':''}</time>${esc(x.result)}${x.note?' – '+esc(x.note):''}</div>`).join('')||'<div>Chưa có nhật ký.</div>';return}
+    if(a==='chot'){const g=b.dataset.g,week=rp.a,con=round2((chotGom(week)[g]||{chi:0}).chi-daChot(locks,week,g));
+      if(con<=0)throw new Error('Nhóm '+g+' tuần này không còn tiền chưa chốt');
+      ask('Chốt tiền bàn giao?','Nhóm '+g+' tuần '+vn(week)+' – '+vn(addDays(week,6))+': bàn giao '+money(con)+'. Chốt xong phần này khóa lại, chỉ hồ sơ nhận thêm sau đó mới chốt tiếp được.','Chốt bàn giao',
+        async()=>{try{await call('lock',{week,group:g});toast('Đã chốt bàn giao nhóm '+g);render();report()}catch(err){toast(err.message)}});
+      return}
     if(a==='rpMode'){rpSet(b.dataset.k);return report()}
     if(a==='rpStep'){const n=+b.dataset.k;rpSet(rp.mode,addDays(rp.a,rp.mode==='day'?n:7*n));return report()}
     if(a==='rpApply'){let x=$('rpA').value,y=$('rpB').value;if(!x||!y)throw new Error('Chọn đủ từ ngày và đến ngày');if(x>y){const t=x;x=y;y=t}rp={mode:'range',a:x,b:y};return report()}
