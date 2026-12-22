@@ -223,8 +223,10 @@ function coreCreate(cases, me, d, at, today, types, cal, pres) {
   }
   return c;
 }
-// Chỉ sửa được họ tên, SĐT, ghi chú (mã hồ sơ do hệ thống cấp); nhật ký ghi rõ cũ → mới
-function coreUpdate(cases, me, d, at) {
+// Sửa được họ tên, SĐT, ghi chú (mã hồ sơ do hệ thống cấp); nhật ký ghi rõ cũ → mới.
+// Riêng tài khoản toàn quyền (B) đổi được thủ tục sang thủ tục khác CÙNG NHÓM, cho tới trước khi
+// trả kết quả: hạn trả tính lại từ ngày tiếp nhận theo thủ tục mới, tiền nhận / tiền chi theo bảng giá mới.
+function coreUpdate(cases, me, d, at, types, cal) {
   noC(me);
   var c = findCase(cases, d.id);
   if (c.deleted) throw new Error('Hồ sơ đã bị xóa');
@@ -235,6 +237,21 @@ function coreUpdate(cases, me, d, at) {
   else v.phone = str(c.phone);
   var label = {name: 'Họ tên', phone: 'SĐT', note: 'Ghi chú'}, ch = [];
   for (var k in label) if (str(c[k]) !== v[k]) { ch.push(label[k] + ': ' + (str(c[k]) || '(trống)') + ' → ' + (v[k] || '(trống)')); c[k] = v[k]; }
+  // Đổi loại hồ sơ (thủ tục) sang thủ tục khác trong cùng nhóm
+  var nt = str(d.type);
+  if (nt && nt !== str(c.type)) {
+    if (me.role !== 'B') throw new Error('Chỉ tài khoản toàn quyền được đổi loại hồ sơ');
+    if (c.status === 'DA_TRA') throw new Error('Hồ sơ đã trả kết quả, không đổi được loại hồ sơ');
+    var ty = findType(types, nt), gCu = str(c.group) || 'Khác', gMoi = str(ty.group) || 'Khác';
+    if (gMoi !== gCu) throw new Error('Chỉ đổi được sang thủ tục khác trong cùng nhóm "' + gCu + '"');
+    // Hồ sơ đã bàn giao kết quả: không để lọt thủ tục bắt buộc đính kèm mà chưa có file
+    if (ty.attach && !filesOf(c).length && c.status === 'CHO_TRA')
+      throw new Error('Thủ tục "' + nt + '" bắt buộc đính kèm file kết quả. Hãy đính kèm file trước khi đổi sang thủ tục này.');
+    var dueMoi = isYmd(str(c.received)) ? addWorkdays(str(c.received), ty.days, cal) : str(c.due);
+    ch.push('Loại hồ sơ: ' + (str(c.type) || '(trống)') + ' → ' + nt);
+    if (str(c.due) !== dueMoi) ch.push('Hạn trả: ' + (str(c.due) || '(trống)') + ' → ' + dueMoi);
+    c.type = nt; c.group = gMoi; c.fee = Number(ty.fee) || 0; c.cost = Number(ty.cost) || 0; c.due = dueMoi;
+  }
   if (!ch.length) throw new Error('Chưa có thay đổi nào');
   c.updatedAt = at;
   c.log.push({at: at, by: me.name, text: 'Sửa thông tin hồ sơ: ' + ch.join('; ')});
@@ -360,8 +377,9 @@ function corePreCreate(pres, me, d, at, types) {
   pres.unshift(p);
   return p;
 }
-// Sửa được cho đến khi A tiếp nhận; mọi thay đổi tiền đều ghi vào lịch sử
-function corePreUpdate(pres, me, d, at) {
+// Sửa được cho đến khi A tiếp nhận; mọi thay đổi tiền đều ghi vào lịch sử.
+// Loại hồ sơ đổi được sang thủ tục khác cùng nhóm (hồ sơ thiếu chưa có hạn trả nên chỉ đổi phí thủ tục)
+function corePreUpdate(pres, me, d, at, types) {
   onlyBpre(me);
   var p = findPre(pres, d.id);
   if (p.status === 'BS_XONG') throw new Error('Hồ sơ đã được tiếp nhận và cấp mã, không sửa được nữa');
@@ -373,6 +391,13 @@ function corePreUpdate(pres, me, d, at) {
   for (var k in label) {
     var o = (k === 'got' || k === 'spend') ? (Number(p[k]) || 0) : str(p[k]);
     if (o !== v[k]) { ch.push(label[k] + ': ' + (o === '' ? '(trống)' : o) + ' → ' + (v[k] === '' ? '(trống)' : v[k])); p[k] = v[k]; }
+  }
+  var ntp = str(d.type);
+  if (ntp && ntp !== str(p.type)) {
+    var typ = findType(types, ntp), gpCu = str(p.group) || 'Khác', gpMoi = str(typ.group) || 'Khác';
+    if (gpMoi !== gpCu) throw new Error('Chỉ đổi được sang thủ tục khác trong cùng nhóm "' + gpCu + '"');
+    ch.push('Loại hồ sơ: ' + (str(p.type) || '(trống)') + ' → ' + ntp);
+    p.type = ntp; p.group = gpMoi; p.fee = Number(typ.fee) || 0;
   }
   if (!ch.length) throw new Error('Chưa có thay đổi nào');
   p.log.push({at: at, by: me.name, text: 'Sửa hồ sơ thiếu: ' + ch.join('; ')});
@@ -405,7 +430,7 @@ function viewPres(pres, role) {
 // ===== CHỐT TIỀN BÀN GIAO PHẦN CHI =====
 // Mỗi tuần (thứ Hai → Chủ nhật), tiền chi của hồ sơ tiếp nhận trong tuần được bàn giao cho cán bộ
 // từng nhóm thủ tục. Chốt theo từng nhóm, chốt được nhiều lần: phần đã chốt khóa lại, hồ sơ phát
-// sinh thêm sau đó hiện ở cột "chưa chốt" để chốt tiếp.
+// sinh thêm (hoặc hồ sơ đổi loại làm tiền chi thay đổi) sau đó hiện ở cột "chưa chốt" để chốt tiếp.
 function weekMon(s) {
   var d = new Date(Date.UTC(+String(s).slice(0, 4), +String(s).slice(5, 7) - 1, +String(s).slice(8, 10)));
   return addDaysYmd(s, -((d.getUTCDay() + 6) % 7));
@@ -434,8 +459,10 @@ function coreLock(locks, cases, me, d, at, today) {
   if (!isYmd(week) || weekMon(week) !== week) throw new Error('Tuần cần chốt không hợp lệ');
   if (week > str(today)) throw new Error('Chưa đến tuần này nên chưa chốt được');
   if (!group) throw new Error('Thiếu tên nhóm thủ tục');
+  // Chốt cả phần chênh lệch ÂM: hồ sơ đã chốt rồi mà đổi sang thủ tục có tiền chi thấp hơn thì
+  // lần chốt sau ghi nhận phần trả lại, để tổng đã chốt luôn khớp tiền chi thực tế của tuần
   var con = round2((chiTuan(cases, week)[group] || 0) - daChot(locks, week, group));
-  if (con <= 0) throw new Error('Nhóm ' + group + ' trong tuần này không còn tiền chưa chốt (có thể người khác vừa chốt). Hãy tải lại.');
+  if (con === 0) throw new Error('Nhóm ' + group + ' trong tuần này không còn chênh lệch nào để chốt (có thể người khác vừa chốt). Hãy tải lại.');
   var l = {id: newId(), week: week, group: group, amount: con, by: me.name, at: at, note: lim(d.note, 'note', 'Ghi chú')};
   locks.unshift(l);
   return l;
@@ -874,7 +901,7 @@ function handle_(d) {
       res.case = clean_(changed);
       break;
     case 'update':
-      changed = coreUpdate(cases, me, d, nowStr_()); saveCase_(changed); res.case = clean_(changed); break;
+      changed = coreUpdate(cases, me, d, nowStr_(), loadTypes_(), loadCal_()); saveCase_(changed); res.case = clean_(changed); break;
     case 'act':
       changed = coreAct(cases, me, d, nowStr_(), loadTypes_()); saveCase_(changed); res.case = clean_(changed); break;
     case 'delete':
@@ -892,7 +919,7 @@ function handle_(d) {
       logLogin_(me.username, 'Nhận hồ sơ thiếu', np.name + ' – ' + np.type + ' | nhận ' + np.got + 'k, thực chi ' + np.spend + 'k', me.role);
       break;
     case 'updatePre':
-      res.pre = corePreUpdate(pres, me, d, nowStr_()); savePre_(res.pre);
+      res.pre = corePreUpdate(pres, me, d, nowStr_(), loadTypes_()); savePre_(res.pre);
       logLogin_(me.username, 'Sửa hồ sơ thiếu', res.pre.name + ' | ' + (res.pre.log[res.pre.log.length - 1] || {}).text, me.role);
       break;
     case 'actPre':

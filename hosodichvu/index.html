@@ -613,8 +613,10 @@ function coreCreate(cases, me, d, at, today, types, cal, pres) {
   }
   return c;
 }
-// Chỉ sửa được họ tên, SĐT, ghi chú (mã hồ sơ do hệ thống cấp); nhật ký ghi rõ cũ → mới
-function coreUpdate(cases, me, d, at) {
+// Sửa được họ tên, SĐT, ghi chú (mã hồ sơ do hệ thống cấp); nhật ký ghi rõ cũ → mới.
+// Riêng tài khoản toàn quyền (B) đổi được thủ tục sang thủ tục khác CÙNG NHÓM, cho tới trước khi
+// trả kết quả: hạn trả tính lại từ ngày tiếp nhận theo thủ tục mới, tiền nhận / tiền chi theo bảng giá mới.
+function coreUpdate(cases, me, d, at, types, cal) {
   noC(me);
   var c = findCase(cases, d.id);
   if (c.deleted) throw new Error('Hồ sơ đã bị xóa');
@@ -625,6 +627,21 @@ function coreUpdate(cases, me, d, at) {
   else v.phone = str(c.phone);
   var label = {name: 'Họ tên', phone: 'SĐT', note: 'Ghi chú'}, ch = [];
   for (var k in label) if (str(c[k]) !== v[k]) { ch.push(label[k] + ': ' + (str(c[k]) || '(trống)') + ' → ' + (v[k] || '(trống)')); c[k] = v[k]; }
+  // Đổi loại hồ sơ (thủ tục) sang thủ tục khác trong cùng nhóm
+  var nt = str(d.type);
+  if (nt && nt !== str(c.type)) {
+    if (me.role !== 'B') throw new Error('Chỉ tài khoản toàn quyền được đổi loại hồ sơ');
+    if (c.status === 'DA_TRA') throw new Error('Hồ sơ đã trả kết quả, không đổi được loại hồ sơ');
+    var ty = findType(types, nt), gCu = str(c.group) || 'Khác', gMoi = str(ty.group) || 'Khác';
+    if (gMoi !== gCu) throw new Error('Chỉ đổi được sang thủ tục khác trong cùng nhóm "' + gCu + '"');
+    // Hồ sơ đã bàn giao kết quả: không để lọt thủ tục bắt buộc đính kèm mà chưa có file
+    if (ty.attach && !filesOf(c).length && c.status === 'CHO_TRA')
+      throw new Error('Thủ tục "' + nt + '" bắt buộc đính kèm file kết quả. Hãy đính kèm file trước khi đổi sang thủ tục này.');
+    var dueMoi = isYmd(str(c.received)) ? addWorkdays(str(c.received), ty.days, cal) : str(c.due);
+    ch.push('Loại hồ sơ: ' + (str(c.type) || '(trống)') + ' → ' + nt);
+    if (str(c.due) !== dueMoi) ch.push('Hạn trả: ' + (str(c.due) || '(trống)') + ' → ' + dueMoi);
+    c.type = nt; c.group = gMoi; c.fee = Number(ty.fee) || 0; c.cost = Number(ty.cost) || 0; c.due = dueMoi;
+  }
   if (!ch.length) throw new Error('Chưa có thay đổi nào');
   c.updatedAt = at;
   c.log.push({at: at, by: me.name, text: 'Sửa thông tin hồ sơ: ' + ch.join('; ')});
@@ -750,8 +767,9 @@ function corePreCreate(pres, me, d, at, types) {
   pres.unshift(p);
   return p;
 }
-// Sửa được cho đến khi A tiếp nhận; mọi thay đổi tiền đều ghi vào lịch sử
-function corePreUpdate(pres, me, d, at) {
+// Sửa được cho đến khi A tiếp nhận; mọi thay đổi tiền đều ghi vào lịch sử.
+// Loại hồ sơ đổi được sang thủ tục khác cùng nhóm (hồ sơ thiếu chưa có hạn trả nên chỉ đổi phí thủ tục)
+function corePreUpdate(pres, me, d, at, types) {
   onlyBpre(me);
   var p = findPre(pres, d.id);
   if (p.status === 'BS_XONG') throw new Error('Hồ sơ đã được tiếp nhận và cấp mã, không sửa được nữa');
@@ -763,6 +781,13 @@ function corePreUpdate(pres, me, d, at) {
   for (var k in label) {
     var o = (k === 'got' || k === 'spend') ? (Number(p[k]) || 0) : str(p[k]);
     if (o !== v[k]) { ch.push(label[k] + ': ' + (o === '' ? '(trống)' : o) + ' → ' + (v[k] === '' ? '(trống)' : v[k])); p[k] = v[k]; }
+  }
+  var ntp = str(d.type);
+  if (ntp && ntp !== str(p.type)) {
+    var typ = findType(types, ntp), gpCu = str(p.group) || 'Khác', gpMoi = str(typ.group) || 'Khác';
+    if (gpMoi !== gpCu) throw new Error('Chỉ đổi được sang thủ tục khác trong cùng nhóm "' + gpCu + '"');
+    ch.push('Loại hồ sơ: ' + (str(p.type) || '(trống)') + ' → ' + ntp);
+    p.type = ntp; p.group = gpMoi; p.fee = Number(typ.fee) || 0;
   }
   if (!ch.length) throw new Error('Chưa có thay đổi nào');
   p.log.push({at: at, by: me.name, text: 'Sửa hồ sơ thiếu: ' + ch.join('; ')});
@@ -795,7 +820,7 @@ function viewPres(pres, role) {
 // ===== CHỐT TIỀN BÀN GIAO PHẦN CHI =====
 // Mỗi tuần (thứ Hai → Chủ nhật), tiền chi của hồ sơ tiếp nhận trong tuần được bàn giao cho cán bộ
 // từng nhóm thủ tục. Chốt theo từng nhóm, chốt được nhiều lần: phần đã chốt khóa lại, hồ sơ phát
-// sinh thêm sau đó hiện ở cột "chưa chốt" để chốt tiếp.
+// sinh thêm (hoặc hồ sơ đổi loại làm tiền chi thay đổi) sau đó hiện ở cột "chưa chốt" để chốt tiếp.
 function weekMon(s) {
   var d = new Date(Date.UTC(+String(s).slice(0, 4), +String(s).slice(5, 7) - 1, +String(s).slice(8, 10)));
   return addDaysYmd(s, -((d.getUTCDay() + 6) % 7));
@@ -824,8 +849,10 @@ function coreLock(locks, cases, me, d, at, today) {
   if (!isYmd(week) || weekMon(week) !== week) throw new Error('Tuần cần chốt không hợp lệ');
   if (week > str(today)) throw new Error('Chưa đến tuần này nên chưa chốt được');
   if (!group) throw new Error('Thiếu tên nhóm thủ tục');
+  // Chốt cả phần chênh lệch ÂM: hồ sơ đã chốt rồi mà đổi sang thủ tục có tiền chi thấp hơn thì
+  // lần chốt sau ghi nhận phần trả lại, để tổng đã chốt luôn khớp tiền chi thực tế của tuần
   var con = round2((chiTuan(cases, week)[group] || 0) - daChot(locks, week, group));
-  if (con <= 0) throw new Error('Nhóm ' + group + ' trong tuần này không còn tiền chưa chốt (có thể người khác vừa chốt). Hãy tải lại.');
+  if (con === 0) throw new Error('Nhóm ' + group + ' trong tuần này không còn chênh lệch nào để chốt (có thể người khác vừa chốt). Hãy tải lại.');
   var l = {id: newId(), week: week, group: group, amount: con, by: me.name, at: at, note: lim(d.note, 'note', 'Ghi chú')};
   locks.unshift(l);
   return l;
@@ -893,11 +920,11 @@ function demo(action,d){
     case 'list':break;
     case 'create':res.case=coreCreate(s.cases,me,d,now(),today(),s.types,s.cal||LICH_MAC_DINH,s.pres=s.pres||[]);break;
     case 'addPre':res.pre=corePreCreate(s.pres=s.pres||[],me,d,now(),s.types);break;
-    case 'updatePre':res.pre=corePreUpdate(s.pres=s.pres||[],me,d,now());break;
+    case 'updatePre':res.pre=corePreUpdate(s.pres=s.pres||[],me,d,now(),s.types);break;
     case 'actPre':res.pre=corePreAct(s.pres=s.pres||[],me,d,now());break;
     case 'lock':res.lock=coreLock(s.locks=s.locks||[],s.cases,me,d,now(),today());break;
     case 'saveCal':B();s.cal=(d.cal||[]).map(x=>({date:str(x.date),kind:x.kind==='lambu'?'lambu':'nghi',name:str(x.name)})).filter(x=>isYmd(x.date)).sort((a,b)=>a.date<b.date?-1:1);break;
-    case 'update':res.case=coreUpdate(s.cases,me,d,now());break;
+    case 'update':res.case=coreUpdate(s.cases,me,d,now(),s.types,s.cal||LICH_MAC_DINH);break;
     case 'act':res.case=coreAct(s.cases,me,d,now(),s.types);break;
     case 'delete':res.case=coreDelete(s.cases,me,d,now());(s.log=s.log||[]).push({time:now(),username:me.username,result:'Xóa hồ sơ',note:res.case.code+' – '+res.case.name+' | Lý do: '+res.case.deleteReason,role:me.role});break;
     case 'restore':res.case=coreRestore(s.cases,me,d,now());(s.log=s.log||[]).push({time:now(),username:me.username,result:'Khôi phục hồ sơ',note:res.case.code+' – '+res.case.name,role:me.role});break;
@@ -1318,32 +1345,39 @@ function form(id,preId){
   // Hồ sơ do bộ phận xử lý bàn giao (đã bổ sung đủ): điền trước họ tên, SĐT, loại hồ sơ và khóa loại hồ sơ
   const p=preId?preOf(preId):null,base=c||p||{};
   const t0=types[0]||{name:'',days:5};
+  // B đổi được thủ tục của hồ sơ đang sửa, nhưng chỉ sang thủ tục khác CÙNG NHÓM và chỉ khi chưa trả kết quả
+  const doiType=!!c&&sess.user.role==='B'&&c.status!=='DA_TRA';
   openDlg(head(c?'Sửa hồ sơ':'Tiếp nhận hồ sơ',c?'Cập nhật thông tin':'Sau khi lưu, hồ sơ chuyển sang bộ phận xử lý (B)','Hủy',c?'back':'close')+`
   <form class="db" id="f">
    <label class="wide">Mã hồ sơ<input name="code" id="fCode" value="${esc(c?c.code:nextCode(cases,today()))}" readonly><span class="hint">Hệ thống tự cấp, không sửa được</span></label>
    <label>Nhóm thủ tục *<select name="group" ${c||p?'disabled':''}>${groupsOf().map(g=>`<option ${base.group&&(c?gOf(c):p.group)===g?'selected':''}>${esc(g)}</option>`).join('')}</select></label>
-   <label>Thủ tục *<select name="type" ${c||p?'disabled':''}></select></label>
+   <label>Thủ tục *<select name="type" ${(c&&!doiType)||p?'disabled':''}></select></label>
    <label>Họ tên người nộp *<input name="name" required value="${esc(base.name)}" autocomplete="off"></label>
    ${/* hồ sơ cũ chưa có SĐT: không bắt buộc, để sửa được họ tên và ghi chú */''}
    <label>Số điện thoại ${c&&!cleanPhone(c.phone)?'':'*'}<input name="phone" type="tel" inputmode="tel" ${c&&!cleanPhone(c.phone)?'':'required'} autocomplete="off" placeholder="Ví dụ 0905123456" value="${esc(base.phone)}">${c&&!cleanPhone(c.phone)?'<span class="hint">Hồ sơ cũ chưa có số điện thoại. Nhập được thì tốt, để trống vẫn lưu được.</span>':''}</label>
    <div class="row"><label>Ngày tiếp nhận * (ngày/tháng/năm)<input name="received" type="date" required value="${esc(c?c.received:today())}" ${c?'disabled':`min="${addDays(today(),-3)}" max="${today()}"`}></label><label>Hạn trả kết quả (ngày/tháng/năm)<input name="due" type="date" value="${esc(c?c.due:addWorkdays(today(),t0.days,cal))}" disabled><span class="hint">Tự tính theo ngày làm việc</span></label></div>
    <div class="feeBox" id="feeBox"></div>
-   <p class="hint" style="margin:0">${c?'Không đổi được mã hồ sơ, thủ tục, ngày tiếp nhận và hạn trả sau khi tạo.':'Mã hồ sơ tự cấp theo ngày tiếp nhận (số chính thức có khi lưu). Hạn trả tính theo <b>ngày làm việc</b> (trừ thứ Bảy, Chủ nhật, ngày lễ) và không sửa được sau khi lưu. Ngày tiếp nhận lùi tối đa 3 ngày.'}</p>
+   <p class="hint" style="margin:0">${c?(doiType?'Đổi được thủ tục sang thủ tục khác <b>trong cùng nhóm</b>: hạn trả tính lại từ ngày tiếp nhận theo thủ tục mới, tiền nhận và tiền chi lấy theo bảng giá mới. Không đổi được mã hồ sơ, nhóm thủ tục và ngày tiếp nhận.':'Không đổi được mã hồ sơ, thủ tục, ngày tiếp nhận và hạn trả sau khi tạo.'):'Mã hồ sơ tự cấp theo ngày tiếp nhận (số chính thức có khi lưu). Hạn trả tính theo <b>ngày làm việc</b> (trừ thứ Bảy, Chủ nhật, ngày lễ) và không sửa được sau khi lưu. Ngày tiếp nhận lùi tối đa 3 ngày.'}</p>
    <label class="wide">Ghi chú<textarea name="note">${esc(c&&c.note)}</textarea></label>
    <div class="err" id="fErr"></div>
    <button class="b1" type="submit">${c?'Lưu thay đổi':'Tiếp nhận & chuyển xử lý'}</button>
   </form>`);
   dlg.dataset.id=id||'';
   const f=$('f');
-  const showFee=()=>{const t=c||types.find(x=>x.name===f.type.value);$('feeBox').innerHTML=t?`<span>Thu của dân</span><b>${money(t.fee)}</b>${sess.user.role==='B'?`<span>Tiền chi</span><b>${money(t.cost)}</b>`:''}`:''};
-  const recalc=()=>{const t=types.find(x=>x.name===f.type.value);if(t&&isYmd(f.received.value)&&!c){f.due.value=addWorkdays(f.received.value,t.days,cal);f.code.value=nextCode(cases,f.received.value)}showFee()};
+  const showFee=()=>{const t=(doiType?types.find(x=>x.name===f.type.value):null)||c||types.find(x=>x.name===f.type.value);$('feeBox').innerHTML=t?`<span>Thu của dân</span><b>${money(t.fee)}</b>${sess.user.role==='B'?`<span>Tiền chi</span><b>${money(t.cost)}</b>`:''}`:''};
+  const recalc=()=>{const t=types.find(x=>x.name===f.type.value);
+    if(t&&isYmd(f.received.value)&&!c){f.due.value=addWorkdays(f.received.value,t.days,cal);f.code.value=nextCode(cases,f.received.value)}
+    if(t&&doiType&&isYmd(c.received))f.due.value=addWorkdays(c.received,t.days,cal);
+    showFee()};
   const fillTypes=()=>{const g=f.group.value;f.type.innerHTML=types.filter(t=>(t.group||'Khác')===g).map(t=>`<option ${base.type===t.name?'selected':''}>${esc(t.name)}</option>`).join('')||(base.type?`<option selected>${esc(base.type)}</option>`:'')};
   fillTypes();showFee();
   if(!c){f.group.onchange=()=>{fillTypes();recalc()};f.type.onchange=recalc;f.received.onchange=recalc;recalc()}
+  else if(doiType){f.type.onchange=recalc}
   // Kiểm tra số điện thoại ngay khi rời ô, báo lỗi tại chỗ
   f.phone.onblur=()=>{const t=f.phone.value.trim();if(!t)return;try{checkPhone(t);clrFieldErr(f.phone)}catch(err){fieldErr(f,'phone',err.message,false)}};
   if(window.innerWidth>=1024)try{f.name.focus()}catch(e){}
   f.onsubmit=async e=>{e.preventDefault();clrForm(f,'fErr');const v=Object.fromEntries(new FormData(f));v.received=c?c.received:f.received.value;v.due=c?c.due:f.due.value;/* ô bị khóa không nằm trong FormData */
+    if(c)v.type=doiType?f.type.value:c.type;
     if(p){v.type=f.type.value;v.preId=p.id}
     if(!c&&!v.type){$('fErr').textContent='Nhóm này chưa có thủ tục. Vào Cài đặt để thêm.';return}
     if(!c||cleanPhone(v.phone)!==cleanPhone(c.phone)){try{v.phone=checkPhone(v.phone)}catch(err){fieldErr(f,'phone',err.message);return}}
@@ -1422,28 +1456,28 @@ function chotBox(week){
   const g=chotGom(week),isB=sess.user.role==='B';
   const names=groupsOf().filter(x=>g[x]);Object.keys(g).forEach(x=>{if(names.indexOf(x)<0)names.push(x)});
   locks.forEach(l=>{if(str(l.week)===week&&names.indexOf(str(l.group))<0)names.push(str(l.group))});
-  const show=names.filter(x=>(g[x]&&g[x].chi>0)||daChot(locks,week,x)>0);
+  const show=names.filter(x=>(g[x]&&(g[x].n>0||g[x].chi!==0))||daChot(locks,week,x)!==0);
   let tChi=0,tDa=0;const con1={};
   const body=show.map(x=>{
     const o=g[x]||{chi:0,n:0,ts:{},order:[]},da=daChot(locks,week,x),con=round2(o.chi-da);
     tChi=round2(tChi+o.chi);tDa=round2(tDa+da);con1[x]=con;
-    return `<tr class="gr"><td>${esc(x)}${con<=0&&da>0?' <span class="cdone">đã chốt xong</span>':''}</td><td>${o.n}</td><td>${money(o.chi)}</td><td>${money(da)}</td><td class="${con>0?'cmoney':''}">${money(con)}</td></tr>`
+    return `<tr class="gr"><td>${esc(x)}${con===0&&da!==0?' <span class="cdone">đã chốt xong</span>':''}</td><td>${o.n}</td><td>${money(o.chi)}</td><td>${money(da)}</td><td class="${con!==0?'cmoney':''}">${money(con)}</td></tr>`
       +o.order.filter(t=>o.ts[t].n).map(t=>`<tr><td>${esc(t)}</td><td>${o.ts[t].n}</td><td>${money(o.ts[t].chi)}</td><td colspan="2"></td></tr>`).join('');
   }).join('');
-  const canChot=show.filter(x=>con1[x]>0);
+  const canChot=show.filter(x=>con1[x]!==0);
   const tCon=round2(tChi-tDa);
   const his=locks.filter(l=>str(l.week)===week);
   return `<h3 style="font-size:16px">Chốt tiền bàn giao (phần chi) – tuần này</h3>
    <div class="kpi"><div><span>Tiền chi cả tuần</span><b>${money(tChi)}</b></div><div><span>Đã chốt bàn giao</span><b>${money(tDa)}</b></div>
-    <div class="${tCon>0?'w':'m'}"><span>Chưa chốt</span><b>${money(tCon)}</b></div></div>
+    <div class="${tCon!==0?'w':'m'}"><span>Chưa chốt</span><b>${money(tCon)}</b></div></div>
    ${show.length?`<div class="rscroll"><table class="rtab"><thead><tr><th>Nhóm / thủ tục</th><th>Hồ sơ</th><th>Tiền chi</th><th>Đã chốt</th><th>Chưa chốt</th></tr></thead>
    <tbody>${body}</tbody></table></div>
    <p class="hint swipe" style="margin:0">Bảng nhiều cột: vuốt ngang trong bảng để xem hết.</p>
-   ${canChot.length?(isB?`<div class="crow">${canChot.map(x=>`<button class="b1 chotb" data-a="chot" data-g="${esc(x)}">Chốt nhóm ${esc(x)} · ${money(con1[x])}</button>`).join('')}</div>`
+   ${canChot.length?(isB?`<div class="crow">${canChot.map(x=>`<button class="b1 chotb" data-a="chot" data-g="${esc(x)}">${con1[x]>0?'Chốt':'Chốt bù trừ'} nhóm ${esc(x)} · ${money(con1[x])}</button>`).join('')}</div>`
      :`<p class="hint" style="margin:0">Còn ${canChot.length} nhóm chưa chốt. Chỉ tài khoản toàn quyền được bấm chốt.</p>`):''}`
    :'<p class="hint" style="margin:0">Tuần này chưa có hồ sơ nào phát sinh tiền chi.</p>'}
    ${his.length?`<div class="log">${his.map(l=>`<div><time>${esc(l.at)} · ${esc(l.by)}</time>Chốt nhóm ${esc(l.group)}: ${money(l.amount)}</div>`).join('')}</div>`:''}
-   <p class="hint" style="margin:0">Tiền chi tính theo bảng giá thủ tục của hồ sơ tiếp nhận trong tuần (thứ Hai – Chủ nhật), không gồm thực chi của hồ sơ thiếu. Chốt riêng từng nhóm; phần đã chốt khóa lại, hồ sơ nhận thêm sau đó hiện ở cột "Chưa chốt" để chốt tiếp.</p>`;
+   <p class="hint" style="margin:0">Tiền chi tính theo bảng giá thủ tục của hồ sơ tiếp nhận trong tuần (thứ Hai – Chủ nhật), không gồm thực chi của hồ sơ thiếu. Chốt riêng từng nhóm; phần đã chốt khóa lại, hồ sơ nhận thêm sau đó (hoặc hồ sơ đổi loại làm tiền chi thay đổi) hiện ở cột "Chưa chốt" để chốt tiếp. Nếu tiền chi giảm sau khi đã chốt, số chưa chốt là số âm và lần chốt sau ghi nhận phần trả lại.</p>`;
 }
 function report(){
   if(!rp.a)rpSet('week');
@@ -1577,14 +1611,14 @@ function preForm(id){
   openDlg(head(p?'Sửa hồ sơ thiếu':'Nhận hồ sơ thiếu',p?'Mọi thay đổi số tiền đều ghi vào lịch sử':'Hồ sơ chưa đủ giấy tờ, B nhận và tự đi bổ sung','Quay lại',p?'preBack':'preList')+`
   <form class="db" id="pf">
    <label>Nhóm thủ tục *<select name="group" ${p?'disabled':''}>${groupsOf().map(g=>`<option ${p&&p.group===g?'selected':''}>${esc(g)}</option>`).join('')}</select></label>
-   <label>Loại hồ sơ *<select name="type" ${p?'disabled':''}></select></label>
+   <label>Loại hồ sơ *<select name="type"></select></label>
    <label>Họ tên người nộp *<input name="name" required value="${esc(p&&p.name)}" autocomplete="off"></label>
    <label>Số điện thoại *<input name="phone" type="tel" inputmode="tel" required autocomplete="off" placeholder="Ví dụ 0905123456" value="${esc(p&&p.phone)}"></label>
    <div class="row"><label>Tiền nhận của dân (nghìn đồng) *<input name="got" inputmode="decimal" required value="${esc(p?p.got:'')}" placeholder="Ví dụ 1000 = 1.000.000đ"></label>
    <label>Tiền thực chi bổ sung (nghìn đồng)<input name="spend" inputmode="decimal" value="${esc(p?p.spend:0)}" placeholder="Ví dụ 500"></label></div>
    <div class="feeBox" id="pfeeBox"></div>
    <label class="wide">Ghi chú (giấy tờ còn thiếu, hẹn trả…)<textarea name="note">${esc(p&&p.note)}</textarea></label>
-   <p class="hint" style="margin:0">Hồ sơ thiếu chưa có mã và chưa có hạn trả. Khi bổ sung đủ, bấm bàn giao để bộ phận tiếp nhận (A) nhận hồ sơ: lúc đó hệ thống mới cấp mã và tính hạn trả.</p>
+   <p class="hint" style="margin:0">${p?'Đổi được loại hồ sơ sang thủ tục khác <b>trong cùng nhóm</b>. ':''}Hồ sơ thiếu chưa có mã và chưa có hạn trả. Khi bổ sung đủ, bấm bàn giao để bộ phận tiếp nhận (A) nhận hồ sơ: lúc đó hệ thống mới cấp mã và tính hạn trả.</p>
    <div class="err" id="pErr"></div>
    <button class="b1" type="submit">${p?'Lưu thay đổi':'Lưu hồ sơ thiếu'}</button>
   </form>`);
@@ -1594,7 +1628,8 @@ function preForm(id){
     const got=parseFloat(String(f.got.value||'').replace(',','.'))||0,sp=parseFloat(String(f.spend.value||'').replace(',','.'))||0;
     $('pfeeBox').innerHTML=`<span>Phí thủ tục (vào doanh thu A)</span><b>${money(t.fee)}</b><span>Tiền chi của thủ tục</span><b>${money(t.cost)}</b><span>Doanh thu B dự kiến</span><b>${money(got-sp-(+t.fee||0))}</b>`};
   fill();show();
-  f.group.onchange=()=>{fill();show()};f.type.onchange=show;f.got.oninput=show;f.spend.oninput=show;
+  if(!p)f.group.onchange=()=>{fill();show()};
+  f.type.onchange=show;f.got.oninput=show;f.spend.oninput=show;
   f.phone.onblur=()=>{const t=f.phone.value.trim();if(!t)return;try{checkPhone(t);clrFieldErr(f.phone)}catch(err){fieldErr(f,'phone',err.message,false)}};
   if(window.innerWidth>=1024)try{f.name.focus()}catch(e){}
   f.onsubmit=async e=>{e.preventDefault();clrForm(f,'pErr');
@@ -1699,8 +1734,8 @@ dlg.addEventListener('click',async e=>{
       async()=>{try{const r=await call('logoutAll');toast('Đã đăng xuất '+(r.revoked||0)+' phiên trên các máy khác')}catch(err){toast(err.message)}});return}
     if(a==='loginLog'){const r=await call('loginLog');$('logBox').innerHTML=(r.log||[]).map(x=>`<div style="${/^Xóa|^Khôi phục/.test(x.result)?'border-left-color:var(--warn)':''}"><time>${esc(x.time)} · ${esc(x.username)}${x.role?' ('+esc(x.role)+')':''}</time>${esc(x.result)}${x.note?' – '+esc(x.note):''}</div>`).join('')||'<div>Chưa có nhật ký.</div>';return}
     if(a==='chot'){const g=b.dataset.g,week=rp.a,con=round2((chotGom(week)[g]||{chi:0}).chi-daChot(locks,week,g));
-      if(con<=0)throw new Error('Nhóm '+g+' tuần này không còn tiền chưa chốt');
-      ask('Chốt tiền bàn giao?','Nhóm '+g+' tuần '+vn(week)+' – '+vn(addDays(week,6))+': bàn giao '+money(con)+'. Chốt xong phần này khóa lại, chỉ hồ sơ nhận thêm sau đó mới chốt tiếp được.','Chốt bàn giao',
+      if(con===0)throw new Error('Nhóm '+g+' tuần này không còn chênh lệch nào để chốt');
+      ask('Chốt tiền bàn giao?','Nhóm '+g+' tuần '+vn(week)+' – '+vn(addDays(week,6))+': '+(con>0?'bàn giao '+money(con):'nhận lại '+money(-con)+' (tiền chi giảm sau khi đã chốt)')+'. Chốt xong phần này khóa lại, chỉ phần phát sinh thêm sau đó mới chốt tiếp được.','Chốt bàn giao',
         async()=>{try{await call('lock',{week,group:g});toast('Đã chốt bàn giao nhóm '+g);render();report()}catch(err){toast(err.message)}});
       return}
     if(a==='rpMode'){rpSet(b.dataset.k);return report()}
