@@ -1276,15 +1276,19 @@ function sure(btn,key,label){if(armed===key){armed=null;return true}armed=key;bt
 const kb=n=>n>=1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';
 const toB64=f=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]||'');r.onerror=()=>no(new Error('Không đọc được file "'+f.name+'"'));r.readAsDataURL(f)});
 // Nhớ file vừa tải (tối đa 3): Xem rồi In rồi Tải về không phải tải lại từ máy chủ lần nữa
-const fileTam=new Map();
-function quenFile(fid){const f=fileTam.get(fid);if(f){try{URL.revokeObjectURL(f.url)}catch(e){}fileTam.delete(fid)}}
+const fileTam=new Map(),fileBo=new Set();
+// Bỏ file khỏi bộ nhớ: thu hồi địa chỉ vì file không còn được phép xem nữa
+function quenFile(fid){const f=fileTam.get(fid);if(f){try{URL.revokeObjectURL(f.url)}catch(e){}}fileTam.delete(fid);fileBo.add(fid)}
 async function fileBlob(id,fid){
   const san=fileTam.get(fid);if(san)return san;
+  fileBo.delete(fid);
   const r=await call('getFile',{id,fid});const f=r&&r.file;if(!f||!f.data)throw new Error('Không tải được file');
   // Để trình duyệt tự giải mã base64: nhanh hơn hẳn so với tự chạy vòng lặp từng ký tự trong app
   const blob=await (await fetch('data:'+(f.mime||'application/octet-stream')+';base64,'+f.data)).blob();
   const out={name:f.name,mime:f.mime,bytes:new Uint8Array(await blob.arrayBuffer()),b64:f.data,url:URL.createObjectURL(blob)};
-  while(fileTam.size>=3)quenFile(fileTam.keys().next().value);
+  if(fileBo.has(fid))return out;        // vừa bị bỏ trong lúc đang tải: dùng một lần rồi thôi, không cất lại
+  // Đầy thì chỉ buông cái cũ nhất, KHÔNG thu hồi địa chỉ (cửa sổ xem file đó có thể vẫn đang mở)
+  while(fileTam.size>=3)fileTam.delete(fileTam.keys().next().value);
   fileTam.set(fid,out);
   return out;
 }

@@ -539,10 +539,14 @@ function dataRev_() { try { return props_().getProperty('dataRev') || '0'; } cat
 function metaRev_() { try { return props_().getProperty('metaRev') || '0'; } catch (e) { return String(Date.now()); } }
 function bumpRev_(meta) {
   var v = String(Date.now()) + '-' + Math.floor(Math.random() * 1000);
-  try { var o = {dataRev: v}; if (meta) o.metaRev = v; props_().setProperties(o); } catch (e) {}
+  try { var o = {dataRev: v}; if (meta) o.metaRev = v; props_().setProperties(o); return; } catch (e) {}
+  // Ghi số hiệu hỏng thì thử lại từng cái; vẫn hỏng thì bản lưu tạm chỉ sống tối đa CACHE_PHUT phút
+  try { props_().setProperty('dataRev', v); } catch (e) {}
+  if (meta) { try { props_().setProperty('metaRev', v); } catch (e) {} }
 }
 // Danh sách hồ sơ dài hơn 100 KB nên phải cắt thành nhiều mảnh mới cất được vào bộ nhớ tạm.
-var CHUNK_CHARS = 32000, CHUNK_MAX = 25;
+// Để tối đa 10 phút: lỡ ghi số hiệu hỏng thì cùng lắm chậm cập nhật 10 phút, không phải 6 tiếng.
+var CHUNK_CHARS = 32000, CHUNK_MAX = 25, CACHE_PHUT = 10;
 function bigGet_(key) {
   try {
     var c = CacheService.getScriptCache(), n = Number(c.get(key));
@@ -561,7 +565,7 @@ function bigPut_(key, val) {
     var o = {}, i;
     for (i = 0; i < n; i++) o[key + '_' + i] = s.substr(i * CHUNK_CHARS, CHUNK_CHARS);
     o[key] = String(n);
-    CacheService.getScriptCache().putAll(o, 21600);
+    CacheService.getScriptCache().putAll(o, CACHE_PHUT * 60);
   } catch (e) {}
 }
 // Lịch ngày nghỉ lễ / làm bù (trang NgayLe). Lần đầu chưa có trang thì nạp lịch mặc định.
@@ -588,21 +592,25 @@ function cleanCal_(list) {
 }
 function writeCal_(list) {
   bumpRev_(true);
+  try {
   var ts = sheet_('NgayLe', H_CAL);
   var vals = cleanCal_(list).map(function (x) { return [x.date, x.kind, x.name]; });
   if (vals.length) ts.getRange(2, 1, vals.length, H_CAL.length).setNumberFormat('@').setValues(vals);
   var extra = ts.getLastRow() - 1 - vals.length;
   if (extra > 0) ts.deleteRows(vals.length + 2, extra);
   try { CacheService.getScriptCache().remove('cal'); } catch (e) {}
+  } finally { bumpRev_(true); }   // ghi xong (hay lỗi giữa chừng) thì đổi số hiệu lần nữa
 }
 function users_() { var u = cacheGet_('users'); if (!u) { u = rows_('TaiKhoan', H_USER); cachePut_('users', u); } return u; }
 function writeRow_(name, headers, obj, row) {
   if (name === 'TaiKhoan' || name === 'ThuTuc') cacheClear_();
-  bumpRev_(name === 'TaiKhoan' || name === 'ThuTuc' || name === 'ChotChi');
+  var meta = name === 'TaiKhoan' || name === 'ThuTuc' || name === 'ChotChi';
+  bumpRev_(meta);
   var s = sheet_(name, headers);
   var vals = [headers.map(function (h) { var x = obj[h]; return x == null ? '' : (typeof x === 'object' ? JSON.stringify(x) : String(x)); })];
   if (row) s.getRange(row, 1, 1, headers.length).setValues(vals);
   else { var r = s.getLastRow() + 1; s.getRange(r, 1, 1, headers.length).setNumberFormat('@').setValues(vals); }
+  bumpRev_(meta);
 }
 function nowStr_() { return Utilities.formatDate(new Date(), TZ, 'HH:mm dd/MM/yyyy'); }
 function today_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'); }
@@ -694,6 +702,7 @@ function writeTypes_(list) {
   var ts = sheet_('ThuTuc', H_TYPE);
   cacheClear_();
   bumpRev_(true);
+  try {
   var vals = list.filter(function (t) { return str(t.name); }).map(function (t) {
     return [str(t.name), String(Math.max(0, parseInt(t.days, 10) || 0)), str(t.group) || 'Khác', String(Math.max(0, Number(t.fee) || 0)), String(Math.max(0, Number(t.cost) || 0)), t.attach ? '1' : ''];
   });
@@ -703,6 +712,7 @@ function writeTypes_(list) {
   var extra = ts.getLastRow() - 1 - vals.length;
   if (extra > 0) ts.deleteRows(vals.length + 2, extra);
   cacheClear_();
+  } finally { bumpRev_(true); }   // ghi xong (hay lỗi giữa chừng) thì đổi số hiệu lần nữa
 }
 // Mô tả thay đổi thủ tục/giá để ghi nhật ký
 function typesDiff_(oldL, newL) {
@@ -910,6 +920,7 @@ function archiveIfDue_(cases) {
       return H_CASE.map(function (h) { var x = c[h]; return x == null ? '' : (typeof x === 'object' ? JSON.stringify(x) : String(x)); });
     });
     var ls = sheet_('LuuTru', H_CASE);
+    bumpRev_();          // sắp đổi số dòng: bỏ bản lưu tạm ngay, kẻo lỗi giữa chừng còn sót bản cũ
     if (vals.length) ls.getRange(ls.getLastRow() + 1, 1, vals.length, H_CASE.length).setNumberFormat('@').setValues(vals);
     SpreadsheetApp.flush();
     var sh = sheet_('HoSo', H_CASE);

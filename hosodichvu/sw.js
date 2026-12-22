@@ -25,13 +25,17 @@ self.addEventListener('fetch', e => {
   if (r.method !== 'GET' || u.origin !== location.origin || /\.apk$/i.test(u.pathname)) return;
   e.respondWith((async () => {
     const c = await caches.open(CACHE);
-    const cu = await c.match(r, {ignoreSearch: true});
+    // Cất và tìm theo cùng một khóa (bỏ phần ?... sau địa chỉ), nếu không thì mở kèm ?v= sẽ kẹt mãi bản cũ
+    const kho = u.origin + u.pathname;
+    const cu = await c.match(kho);
     // Luôn hỏi mạng ở nền để lần mở sau có bản mới nhất
     const mang = fetch(r).then(async res => {
       if (res && res.ok) {
         const moi = dau(res);
-        await c.put(r, res.clone()).catch(() => {});   // cất xong rồi mới báo, để bấm Tải lại là ra bản mới
-        if (cu && moi && dau(cu) && moi !== dau(cu)) baoBanMoi();
+        var catXong = true;
+        await c.put(kho, res.clone()).catch(() => { catXong = false; });
+        // Chỉ báo khi đã cất được bản mới, để bấm Tải lại là ra đúng bản mới
+        if (catXong && cu && moi && dau(cu) && moi !== dau(cu)) baoBanMoi();
       }
       return res;
     }).catch(() => null);

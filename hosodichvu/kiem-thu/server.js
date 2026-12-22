@@ -3,6 +3,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
 const { makeEnv } = require('./gas');
 const APP = process.argv[2], CODE = process.argv[3], PORT = +process.argv[4] || 8800;
 const E = makeEnv(CODE);
+require('./drive-gia').gan(E);   // có Drive giả nên thử được cả phần đính kèm file
 E.run('MAT_KHAU_QUAN_TRI="quantri123"; MAT_KHAU_GIAM_SAT="giamsat123"; caiDat(); datMatKhauGiamSat();');
 const tB = E.post({ action: 'login', username: 'quantri', password: 'quantri123' }).token;
 E.post({ action: 'saveUser', token: tB, username: 'tiepnhan', name: 'Cán bộ A', role: 'A', password: 'tiepnhan123' });

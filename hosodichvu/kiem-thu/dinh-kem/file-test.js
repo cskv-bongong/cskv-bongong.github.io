@@ -7,25 +7,9 @@ const log = (ok, name, info) => out.push((ok ? 'PASS ' : 'FAIL ') + name + (info
 const okr = (n, r) => { log(r.ok, n, r.ok ? '' : r.error); return r; };
 const err = (n, r, re) => { log(!r.ok && (!re || re.test(r.error)), n, r.ok ? 'KHÔNG báo lỗi' : r.error); return r; };
 
-// ---- Giả lập Drive ----
-const folders = { ROOT: true }, files = {};
-let seq = 0;
-function fol(path) {
-  return {
-    getFoldersByName: n => { const k = path + '/' + n; const has = !!folders[k]; return { hasNext: () => has, next: () => fol(k) }; },
-    createFolder: n => { const k = path + '/' + n; folders[k] = true; return fol(k); },
-    createFile: b => { const id = 'drv' + (++seq); files[id] = { id, name: b.name, mime: b.mime, bytes: b.bytes, folder: path, trashed: false }; return { getId: () => id }; }
-  };
-}
-E.ctx.DriveApp = {
-  getRootFolder: () => fol('ROOT'),
-  getFileById: id => {
-    if (!files[id]) throw new Error('No item with the given ID could be found');
-    return { getBlob: () => ({ getBytes: () => files[id].bytes }), setTrashed: t => { files[id].trashed = !!t; } };
-  }
-};
-E.ctx.Utilities.newBlob = (bytes, mime, name) => ({ bytes, mime, name, getBytes: () => bytes });
-E.ctx.Utilities.base64Decode = s => Array.from(Buffer.from(s, 'base64'));
+// ---- Giả lập Drive (dùng chung với máy chủ thử) ----
+const { gan } = require('../drive-gia');
+const { folders, files } = gan(E);
 
 E.run('MAT_KHAU_QUAN_TRI="quantri123"; MAT_KHAU_GIAM_SAT="giamsat123"; caiDat(); datMatKhauGiamSat();');
 const login = (u, p) => E.post({ action: 'login', username: u, password: p });

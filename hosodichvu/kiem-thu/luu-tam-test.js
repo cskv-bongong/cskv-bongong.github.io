@@ -94,5 +94,27 @@ log(dai2.cases.length === dai.cases.length, 'Danh sách dài: lần xem sau vẫ
 log(JSON.stringify(dai2.cases) === JSON.stringify(dai.cases), 'Danh sách dài: nội dung lấy từ bộ nhớ tạm giống hệt bản đọc từ trang tính');
 log(docHoSo() === docTruoc, 'Danh sách dài vẫn cất được vào bộ nhớ tạm (không đọc lại trang tính)');
 
+// ---- 7. Số hiệu phải đổi CẢ TRƯỚC VÀ SAU mỗi lần ghi ----
+// (Codex soát chéo chỉ ra: nếu chỉ đổi trước khi ghi, người đang đọc dở trong lúc ghi
+//  có thể cất bản ghi dở vào bộ nhớ tạm dưới khóa mới và từ đó ai cũng đọc phải bản hỏng.)
+E.run('var _demBump = 0; var _bumpGoc = bumpRev_; bumpRev_ = function (m) { _demBump++; return _bumpGoc(m); };');
+const demBump = () => E.run('_demBump');
+let d1 = demBump();
+P(A, { action: 'create', name: 'Phạm Văn Ghi', phone: '0905123456', type: 'Đăng ký thường trú' });
+log(demBump() - d1 >= 2, 'Tạo hồ sơ: đổi số hiệu cả trước và sau khi ghi', 'đổi ' + (demBump() - d1) + ' lần');
+d1 = demBump();
+P(B, { action: 'saveTypes', types: [{ group: 'Cư trú', name: 'Đăng ký thường trú', days: 7, fee: 50, cost: 15 }] });
+log(demBump() - d1 >= 2, 'Sửa bảng thủ tục: đổi số hiệu cả trước và sau khi ghi', 'đổi ' + (demBump() - d1) + ' lần');
+d1 = demBump();
+P(B, { action: 'saveCal', cal: [{ date: '2027-05-01', kind: 'nghi', name: 'Quốc tế lao động' }] });
+log(demBump() - d1 >= 2, 'Sửa lịch nghỉ lễ: đổi số hiệu cả trước và sau khi ghi', 'đổi ' + (demBump() - d1) + ' lần');
+// Ghi xong vẫn phải đọc ra dữ liệu mới
+const sauCung = P(B, { action: 'list' });
+log(sauCung.ok && sauCung.cases.some(c => c.name === 'Phạm Văn Ghi'), 'Sau tất cả vẫn đọc ra hồ sơ vừa tạo');
+
+// ---- 8. Bản lưu tạm không được sống quá lâu (phòng khi ghi số hiệu hỏng) ----
+const phut = E.run('CACHE_PHUT');
+log(phut > 0 && phut <= 15, 'Bản lưu tạm chỉ sống tối đa 15 phút', phut + ' phút');
+
 console.log('\n' + (so - hong) + '/' + so + ' mục đạt');
 if (hong) process.exit(1);
