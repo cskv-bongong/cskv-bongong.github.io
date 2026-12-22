@@ -883,6 +883,8 @@ const $=id=>document.getElementById(id);
 const ls={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
 
 const FIXED_API=window.QLHS_API||'';
+// Ba con số này PHẢI khớp với LUI_NGAY_TOI_DA, MAX_SAI, KHOA_PHUT trong may-chu/Code.gs
+const LUI_NGAY=3,MAX_SAI=5,KHOA_PHUT=15;
 let apiUrl=FIXED_API||ls.get('qlhs2-api')||'';
 let sess=ls.get('qlhs2-sess');
 let cases=[],pres=[],types=[],users=[],locks=[],cal=JSON.parse(JSON.stringify(LICH_MAC_DINH));
@@ -1367,9 +1369,9 @@ function form(id,preId){
    <label>Họ tên người nộp *<input name="name" required value="${esc(base.name)}" autocomplete="off"></label>
    ${/* hồ sơ cũ chưa có SĐT: không bắt buộc, để sửa được họ tên và ghi chú */''}
    <label>Số điện thoại ${c&&!cleanPhone(c.phone)?'':'*'}<input name="phone" type="tel" inputmode="tel" ${c&&!cleanPhone(c.phone)?'':'required'} autocomplete="off" placeholder="Ví dụ 0905123456" value="${esc(base.phone)}">${c&&!cleanPhone(c.phone)?'<span class="hint">Hồ sơ cũ chưa có số điện thoại. Nhập được thì tốt, để trống vẫn lưu được.</span>':''}</label>
-   <div class="row"><label>Ngày tiếp nhận * (ngày/tháng/năm)<input name="received" type="date" required value="${esc(c?c.received:today())}" ${c?'disabled':`min="${addDays(today(),-3)}" max="${today()}"`}></label><label>Hạn trả kết quả (ngày/tháng/năm)<input name="due" type="date" value="${esc(c?c.due:addWorkdays(today(),t0.days,cal))}" disabled><span class="hint">Tự tính theo ngày làm việc</span></label></div>
+   <div class="row"><label>Ngày tiếp nhận * (ngày/tháng/năm)<input name="received" type="date" required value="${esc(c?c.received:today())}" ${c?'disabled':`min="${addDays(today(),-LUI_NGAY)}" max="${today()}"`}></label><label>Hạn trả kết quả (ngày/tháng/năm)<input name="due" type="date" value="${esc(c?c.due:addWorkdays(today(),t0.days,cal))}" disabled><span class="hint">Tự tính theo ngày làm việc</span></label></div>
    <div class="feeBox" id="feeBox"></div>
-   <p class="hint" style="margin:0">${c?(doiType?'Đổi được thủ tục sang thủ tục khác <b>trong cùng nhóm</b>: hạn trả tính lại từ ngày tiếp nhận theo thủ tục mới, tiền nhận và tiền chi lấy theo bảng giá mới. Không đổi được mã hồ sơ, nhóm thủ tục và ngày tiếp nhận.':'Không đổi được mã hồ sơ, thủ tục, ngày tiếp nhận và hạn trả sau khi tạo.'):'Mã hồ sơ tự cấp theo ngày tiếp nhận (số chính thức có khi lưu). Hạn trả tính theo <b>ngày làm việc</b> (trừ thứ Bảy, Chủ nhật, ngày lễ) và không sửa được sau khi lưu. Ngày tiếp nhận lùi tối đa 3 ngày.'}</p>
+   <p class="hint" style="margin:0">${c?(doiType?'Đổi được thủ tục sang thủ tục khác <b>trong cùng nhóm</b>: hạn trả tính lại từ ngày tiếp nhận theo thủ tục mới, tiền nhận và tiền chi lấy theo bảng giá mới. Không đổi được mã hồ sơ, nhóm thủ tục và ngày tiếp nhận.':'Không đổi được mã hồ sơ, thủ tục, ngày tiếp nhận và hạn trả sau khi tạo.'):'Mã hồ sơ tự cấp theo ngày tiếp nhận (số chính thức có khi lưu). Hạn trả tính theo <b>ngày làm việc</b> (trừ thứ Bảy, Chủ nhật, ngày lễ) và không sửa được sau khi lưu. Ngày tiếp nhận lùi tối đa '+LUI_NGAY+' ngày.'}</p>
    <label class="wide">Ghi chú<textarea name="note">${esc(c&&c.note)}</textarea></label>
    <div class="err" id="fErr"></div>
    <button class="b1" type="submit">${c?'Lưu thay đổi':'Tiếp nhận & chuyển xử lý'}</button>
@@ -1425,7 +1427,7 @@ function settings(){
    </div>
    ${role==='B'?`<button class="b2" data-a="csv">Sao chép danh sách hồ sơ để dán vào Excel</button>
    <h3 style="font-size:17px;margin-top:6px">Bảo mật</h3>
-   <p class="hint" style="margin:0">Mất điện thoại hoặc nghi lộ mật khẩu: bấm để đăng xuất tất cả tài khoản trên mọi máy (trừ máy này). Nhập sai mật khẩu ${5} lần sẽ bị khóa đăng nhập 15 phút.</p>
+   <p class="hint" style="margin:0">Mất điện thoại hoặc nghi lộ mật khẩu: bấm để đăng xuất tất cả tài khoản trên mọi máy (trừ máy này). Nhập sai mật khẩu ${MAX_SAI} lần sẽ bị khóa đăng nhập ${KHOA_PHUT} phút.</p>
    <button class="b3" data-a="logoutAll">Đăng xuất mọi thiết bị</button>`:''}
    ${role!=='A'?`<h3 style="font-size:17px;margin-top:6px">Nhật ký</h3>
    <p class="hint" style="margin:0">Đăng nhập, nhập sai mật khẩu, xóa và khôi phục hồ sơ, sửa tài khoản, sửa thủ tục và giá${role==='B'?' của các tài khoản A, B':' của tất cả tài khoản'}.</p>
