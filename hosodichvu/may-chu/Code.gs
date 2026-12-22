@@ -447,7 +447,7 @@ function round2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
 function chiTuan(cases, week) {
   var out = {};
   (cases || []).forEach(function (c) {
-    if (c.deleted === true || c.deleted === 'true') return;
+    if (c.deleted) return;   // hồ sơ đã xóa tạm: coreDelete ghi '1', không tính vào tiền bàn giao
     var r = str(c.received);
     if (!isYmd(r) || weekMon(r) !== week) return;
     var g = str(c.group) || 'Khác';
