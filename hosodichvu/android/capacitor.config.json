@@ -3,5 +3,5 @@
   "appName": "Hồ sơ",
   "webDir": "www",
   "server": { "url": "https://cskv-bongong.github.io/hosodichvu/", "cleartext": false },
-  "android": { "backgroundColor": "#0b4f9c" }
+  "android": { "backgroundColor": "#0F5C4C" }
 }

@@ -256,7 +256,8 @@ textarea{min-height:70px;resize:vertical}
 </style>
 <style>
 /* ===== Giao diện màn hình rộng (máy tính, từ 1024px) =====
-   Điện thoại và bản APK không chịu ảnh hưởng của khối này.
+   Hàng ô số liệu (.kpis.deskonly) hiện cả trên điện thoại; phần bố cục còn lại của khối này
+   không ảnh hưởng điện thoại và bản APK.
    LAYOUT: menu dọc bên trái, dải xanh chào mừng có hoa văn, 4 ô số liệu, hồ sơ xếp thành lưới thẻ */
 .deskonly{display:none}
 @media (min-width:1024px){
@@ -363,9 +364,6 @@ textarea{min-height:70px;resize:vertical}
 input.bad,select.bad,textarea.bad{border-color:var(--warn)}
 /* 7. Ô chỉ đọc nhìn là biết không gõ được */
 input[readonly],input:disabled,select:disabled,textarea[readonly]{background:light-dark(#eef2f8,#1a2231);border-color:transparent;color:var(--mut)}
-/* 2. Chặng hồ sơ ghi bằng chữ trên điện thoại (dưới 480px nhãn dải bị ẩn) */
-.tl1{display:none;font-size:12px;color:var(--mut);margin-top:2px}
-@media(max-width:480px){.tl1{display:block}}
 /* 11. Vùng bấm tối thiểu 44px */
 .chip{min-height:44px}
 .ftog{min-height:44px}
@@ -1187,7 +1185,6 @@ function card(c){
   ${c.status==='BO_SUNG'?`<div class="cnote">Cần bổ sung: ${bs}</div>`:''}
   <div class="track" role="img" aria-label="${esc(stageText(st))}">${STAGES.map((s,i)=>`<i class="${i<st.stage?'d':''}"></i>`).join('')}</div>
   <div class="tl">${STAGES.map((s,i)=>`<span class="${i<st.stage?'d':i===st.stage?'c':''}">${s}</span>`).join('')}</div>
-  <div class="tl1">${esc(stageText(st))}</div>
   <div class="r2"><span>${c.assignee?'Xử lý: '+esc(c.assignee):'Tiếp nhận: '+esc(c.createdBy)}</span><span class="due ${late(c)?'late':''}">${dueText(c)}</span></div></button>`;
 }
 $('chips').onclick=e=>{const b=e.target.closest('[data-f]');if(b){filter=b.dataset.f;render()}};
@@ -1285,7 +1282,6 @@ async function renderPdf(bytes,box,msg){
 // Trong bản APK và trên điện thoại: mở cửa sổ mới sẽ không có nút quay lại, nên xem file ngay trong app
 const inApp=()=>!!window.Capacitor||!window.matchMedia('(min-width:1024px)').matches;
 async function viewInApp(id,fid,name){
-  // Bản APK không tải file về máy được (khung web của app không có chỗ lưu), nên chỉ hiện nút Tải về khi mở bằng trình duyệt
   // Bản APK không tải file về máy được (khung web của app không có chỗ lưu) nhưng in được qua phần in của Android
   const back=`<div class="row" id="fvNut"><button class="b2" data-a="back">Quay lại hồ sơ</button>${window.Capacitor?'':`<button class="b2" data-a="dlFile" data-f="${esc(fid)}">Tải về</button>`}</div>`;
   openDlg(head(esc(name||'File kết quả'),'File kết quả của hồ sơ','Quay lại','back')+`<div class="db"><p class="hint" id="fvMsg">Đang tải file…</p><div id="fvBox"></div>${back}</div>`);
@@ -1865,7 +1861,6 @@ button:active{transform:translateY(1px) scale(.99)}
 
 /* --- Ô tiền thu của dân trên thẻ hồ sơ --- */
 .kic{width:22px;height:22px;flex:none;display:inline-block;vertical-align:-5px;background:center/contain no-repeat}
-.kic.coin{background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%3E%3Cellipse%20cx%3D%2712%27%20cy%3D%2716.5%27%20rx%3D%278%27%20ry%3D%273.4%27%20fill%3D%27%23d9a93f%27%2F%3E%3Cellipse%20cx%3D%2712%27%20cy%3D%2713.5%27%20rx%3D%278%27%20ry%3D%273.4%27%20fill%3D%27%23f1cc77%27%2F%3E%3Cellipse%20cx%3D%2712%27%20cy%3D%2710.5%27%20rx%3D%278%27%20ry%3D%273.4%27%20fill%3D%27%23f6d98c%27%20stroke%3D%27%23d9a93f%27%20stroke-width%3D%27.8%27%2F%3E%3Cpath%20d%3D%27M12%208.6v3.8M10.4%209.6h2.8a1%201%200%200%201%200%202h-2.4a1%201%200%200%200%200%202h2.8%27%20fill%3D%27none%27%20stroke%3D%27%23b4871f%27%20stroke-width%3D%27.9%27%20stroke-linecap%3D%27round%27%2F%3E%3C%2Fsvg%3E")}
 .kic.clock{background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27%231d6fd0%27%20stroke-width%3D%272%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Ccircle%20cx%3D%2712%27%20cy%3D%2712%27%20r%3D%278.5%27%2F%3E%3Cpath%20d%3D%27M12%207.5V12l3%202%27%2F%3E%3C%2Fsvg%3E")}
 .kic.board{background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27%236d4bc4%27%20stroke-width%3D%272%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Crect%20x%3D%275%27%20y%3D%274%27%20width%3D%2714%27%20height%3D%2717%27%20rx%3D%272.5%27%2F%3E%3Cpath%20d%3D%27M9%203h6v3H9z%27%2F%3E%3Cpath%20d%3D%27m9.5%2012.5%201.8%201.8%203.4-3.6%27%2F%3E%3C%2Fsvg%3E")}
 .kic.late{background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27%23d93a2b%27%20stroke-width%3D%272%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Ccircle%20cx%3D%2712%27%20cy%3D%2712%27%20r%3D%278.5%27%2F%3E%3Cpath%20d%3D%27M12%207.5V12l3.2%202.2%27%2F%3E%3C%2Fsvg%3E")}
@@ -2189,7 +2184,6 @@ dialog::backdrop{background:light-dark(rgba(15,23,42,.55),rgba(0,0,0,.72))}
   .case.mine{border-left:3px solid var(--brand)}
   .case.mine:has(.p-late){border-left-color:var(--s-late-dot)}
   .tl{display:grid}
-  .tl1{display:none!important}
   /* Nút nổi hình viên thuốc, nằm trên thanh tab */
   .fab{right:16px;bottom:calc(76px + env(safe-area-inset-bottom));min-height:48px;padding:0 18px 0 14px;border-radius:999px;background:var(--brand);color:var(--on-brand);font-size:14px;font-weight:700;box-shadow:0 6px 16px rgba(15,92,76,.28)}
   .fab svg{width:20px;height:20px}
