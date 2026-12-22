@@ -256,7 +256,8 @@ textarea{min-height:70px;resize:vertical}
 </style>
 <style>
 /* ===== Giao diện màn hình rộng (máy tính, từ 1024px) =====
-   Điện thoại và bản APK không chịu ảnh hưởng của khối này.
+   Hàng ô số liệu (.kpis.deskonly) hiện cả trên điện thoại; phần bố cục còn lại của khối này
+   không ảnh hưởng điện thoại và bản APK.
    LAYOUT: menu dọc bên trái, dải xanh chào mừng có hoa văn, 4 ô số liệu, hồ sơ xếp thành lưới thẻ */
 .deskonly{display:none}
 @media (min-width:1024px){
@@ -363,9 +364,6 @@ textarea{min-height:70px;resize:vertical}
 input.bad,select.bad,textarea.bad{border-color:var(--warn)}
 /* 7. Ô chỉ đọc nhìn là biết không gõ được */
 input[readonly],input:disabled,select:disabled,textarea[readonly]{background:light-dark(#eef2f8,#1a2231);border-color:transparent;color:var(--mut)}
-/* 2. Chặng hồ sơ ghi bằng chữ trên điện thoại (dưới 480px nhãn dải bị ẩn) */
-.tl1{display:none;font-size:12px;color:var(--mut);margin-top:2px}
-@media(max-width:480px){.tl1{display:block}}
 /* 11. Vùng bấm tối thiểu 44px */
 .chip{min-height:44px}
 .ftog{min-height:44px}
@@ -627,7 +625,8 @@ function coreUpdate(cases, me, d, at, types, cal) {
   noC(me);
   var c = findCase(cases, d.id);
   if (c.deleted) throw new Error('Hồ sơ đã bị xóa');
-  if (c.status === 'DA_TRA' && me.role !== 'B') throw new Error('Hồ sơ đã trả kết quả, không sửa được');
+  // Đã trả kết quả thì khóa hẳn thông tin hồ sơ, kể cả tài khoản toàn quyền; muốn ghi thêm thì dùng Thêm ghi chú
+  if (c.status === 'DA_TRA') throw new Error('Hồ sơ đã trả kết quả, không sửa được nữa. Muốn ghi thêm thì dùng Thêm ghi chú.');
   var v = {name: lim(d.name, 'name', 'Họ tên'), phone: cleanPhone(d.phone), note: lim(d.note, 'note', 'Ghi chú')};
   if (!v.name) throw new Error('Cần nhập họ tên');
   if (v.phone !== cleanPhone(c.phone)) v.phone = checkPhone(v.phone); // hồ sơ cũ chưa có SĐT vẫn sửa được phần khác
@@ -824,6 +823,22 @@ function viewPres(pres, role) {
     return {id: p.id, name: p.name, phone: p.phone, type: p.type, group: p.group, status: p.status};
   });
 }
+// Xóa một thủ tục khỏi Cài đặt thì hủy kèm hồ sơ thiếu CHƯA được tiếp nhận của thủ tục đó.
+// Hồ sơ thiếu đang giữ tiền của dân nên chỉ đánh dấu "Đã hủy" (vẫn tra lại được), không xóa hẳn.
+// Hồ sơ thiếu đã thành hồ sơ chính thức (BS_XONG) thì giữ nguyên, vì đã có mã và đã tính doanh thu.
+function preMatThuTuc(pres, oldTypes, newTypes) {
+  var con = {}, mat = {};
+  (newTypes || []).forEach(function (t) { var n = str(t.name); if (n) con[n] = 1; });
+  (oldTypes || []).forEach(function (t) { if (!con[str(t.name)]) mat[str(t.name)] = 1; });
+  return (pres || []).filter(function (p) { return mat[str(p.type)] && (p.status === 'BS_LAM' || p.status === 'BS_CHO'); });
+}
+function coreHuyPreTheoThuTuc(list, me, at) {
+  (list || []).forEach(function (p) {
+    p.status = 'BS_HUY';
+    p.log.push({at: at, by: me.name, text: 'Hủy hồ sơ thiếu: thủ tục "' + str(p.type) + '" đã bị xóa khỏi Cài đặt'});
+  });
+  return (list || []).length;
+}
 // ===== CHỐT TIỀN BÀN GIAO PHẦN CHI =====
 // Mỗi tuần (thứ Hai → Chủ nhật), tiền chi của hồ sơ tiếp nhận trong tuần được bàn giao cho cán bộ
 // từng nhóm thủ tục. Chốt theo từng nhóm, chốt được nhiều lần: phần đã chốt khóa lại, hồ sơ phát
@@ -837,7 +852,7 @@ function round2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
 function chiTuan(cases, week) {
   var out = {};
   (cases || []).forEach(function (c) {
-    if (c.deleted === true || c.deleted === 'true') return;
+    if (c.deleted) return;   // hồ sơ đã xóa tạm: coreDelete ghi '1', không tính vào tiền bàn giao
     var r = str(c.received);
     if (!isYmd(r) || weekMon(r) !== week) return;
     var g = str(c.group) || 'Khác';
@@ -883,6 +898,8 @@ const $=id=>document.getElementById(id);
 const ls={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
 
 const FIXED_API=window.QLHS_API||'';
+// Ba con số này PHẢI khớp với LUI_NGAY_TOI_DA, MAX_SAI, KHOA_PHUT trong may-chu/Code.gs
+const LUI_NGAY=3,MAX_SAI=5,KHOA_PHUT=15;
 let apiUrl=FIXED_API||ls.get('qlhs2-api')||'';
 let sess=ls.get('qlhs2-sess');
 let cases=[],pres=[],types=[],users=[],locks=[],cal=JSON.parse(JSON.stringify(LICH_MAC_DINH));
@@ -935,7 +952,12 @@ function demo(action,d){
     case 'act':res.case=coreAct(s.cases,me,d,now(),s.types);break;
     case 'delete':res.case=coreDelete(s.cases,me,d,now());(s.log=s.log||[]).push({time:now(),username:me.username,result:'Xóa hồ sơ',note:res.case.code+' – '+res.case.name+' | Lý do: '+res.case.deleteReason,role:me.role});break;
     case 'restore':res.case=coreRestore(s.cases,me,d,now());(s.log=s.log||[]).push({time:now(),username:me.username,result:'Khôi phục hồ sơ',note:res.case.code+' – '+res.case.name,role:me.role});break;
-    case 'saveTypes':if(me.role==='A')throw new Error('Chỉ tài khoản toàn quyền được làm việc này');s.types=(d.types||[]).filter(t=>str(t.name)).map(t=>({group:str(t.group)||'Khác',name:str(t.name),days:Math.max(0,+t.days||0),fee:Math.max(0,+t.fee||0),cost:Math.max(0,+t.cost||0),attach:!!t.attach}));break;
+    case 'saveTypes':{if(me.role==='A')throw new Error('Chỉ tài khoản toàn quyền được làm việc này');
+      const tN=(d.types||[]).filter(t=>str(t.name)).map(t=>({group:str(t.group)||'Khác',name:str(t.name),days:Math.max(0,+t.days||0),fee:Math.max(0,+t.fee||0),cost:Math.max(0,+t.cost||0),attach:!!t.attach}));
+      const mat=preMatThuTuc(s.pres=s.pres||[],s.types,tN);
+      const xn=Array.isArray(d.huyPre)?d.huyPre.map(String):[],chuaXn=mat.filter(p=>xn.indexOf(String(p.id))<0);
+      if(chuaXn.length)throw new Error('Thủ tục bị xóa còn '+chuaXn.length+' hồ sơ thiếu đang theo dõi ('+chuaXn.map(p=>p.name).slice(0,5).join(', ')+'). Những hồ sơ này sẽ bị hủy kèm. Hãy tải lại và xác nhận.');
+      s.types=tN;if(mat.length)coreHuyPreTheoThuTuc(mat,me,now());break}
     case 'saveUser':{B();const un=str(d.username);if(!un)throw new Error('Thiếu tên đăng nhập');let u=s.users.find(x=>x.username===un);if(u&&u.role==='C')throw new Error('Tên đăng nhập này đã được dùng');
       if(u){if(un===me.username&&(d.role!=='B'||d.active===false))throw new Error('Không thể tự hạ quyền hoặc khóa chính mình');Object.assign(u,{name:str(d.name)||u.name,role:d.role,active:d.active!==false});if(d.password)u.pass=d.password}
       else{if(!d.password)throw new Error('Tài khoản mới cần mật khẩu');s.users.push({username:un,name:str(d.name)||un,role:d.role,pass:d.password,active:true})}break}
@@ -1185,7 +1207,6 @@ function card(c){
   ${c.status==='BO_SUNG'?`<div class="cnote">Cần bổ sung: ${bs}</div>`:''}
   <div class="track" role="img" aria-label="${esc(stageText(st))}">${STAGES.map((s,i)=>`<i class="${i<st.stage?'d':''}"></i>`).join('')}</div>
   <div class="tl">${STAGES.map((s,i)=>`<span class="${i<st.stage?'d':i===st.stage?'c':''}">${s}</span>`).join('')}</div>
-  <div class="tl1">${esc(stageText(st))}</div>
   <div class="r2"><span>${c.assignee?'Xử lý: '+esc(c.assignee):'Tiếp nhận: '+esc(c.createdBy)}</span><span class="due ${late(c)?'late':''}">${dueText(c)}</span></div></button>`;
 }
 $('chips').onclick=e=>{const b=e.target.closest('[data-f]');if(b){filter=b.dataset.f;render()}};
@@ -1264,7 +1285,8 @@ const PDF_TRANG_TOI_DA=30;
 // Vẽ từng trang PDF ra ảnh để xem ngay trong app (app Android không tự mở được PDF)
 async function renderPdf(bytes,box,msg){
   const lib=await loadPdfJs();
-  const doc=await lib.getDocument({data:bytes}).promise;
+  // isEvalSupported:false chặn CVE-2024-4367 (PDF cố tình làm hỏng chạy được mã JS trong app)
+  const doc=await lib.getDocument({data:bytes,isEvalSupported:false}).promise;
   const n=Math.min(doc.numPages,PDF_TRANG_TOI_DA);
   for(let i=1;i<=n;i++){
     if(!document.body.contains(box))return;            // người dùng đã bấm quay lại
@@ -1282,7 +1304,6 @@ async function renderPdf(bytes,box,msg){
 // Trong bản APK và trên điện thoại: mở cửa sổ mới sẽ không có nút quay lại, nên xem file ngay trong app
 const inApp=()=>!!window.Capacitor||!window.matchMedia('(min-width:1024px)').matches;
 async function viewInApp(id,fid,name){
-  // Bản APK không tải file về máy được (khung web của app không có chỗ lưu), nên chỉ hiện nút Tải về khi mở bằng trình duyệt
   // Bản APK không tải file về máy được (khung web của app không có chỗ lưu) nhưng in được qua phần in của Android
   const back=`<div class="row" id="fvNut"><button class="b2" data-a="back">Quay lại hồ sơ</button>${window.Capacitor?'':`<button class="b2" data-a="dlFile" data-f="${esc(fid)}">Tải về</button>`}</div>`;
   openDlg(head(esc(name||'File kết quả'),'File kết quả của hồ sơ','Quay lại','back')+`<div class="db"><p class="hint" id="fvMsg">Đang tải file…</p><div id="fvBox"></div>${back}</div>`);
@@ -1343,7 +1364,7 @@ function detail(id){
     <label>${lateMust&&acts.length?'Lý do trễ hạn (bắt buộc)':'Nội dung / lý do'}<textarea id="note" placeholder="${lateMust&&acts.length?'Ví dụ: chờ kết quả xác minh':'Bắt buộc khi yêu cầu bổ sung, từ chối hoặc xóa hồ sơ'}"></textarea></label>
     <div class="row">${acts.map(k=>`<button class="${FLOW[k].danger?'b3':FLOW[k].main?'b1':'b2'}" data-a="act" data-k="${k}">${FLOW[k].label}</button>`).join('')}${role!=='C'?`<button class="b2" data-a="act" data-k="ghichu">Thêm ghi chú</button>`:''}</div>
    </div>
-   <div class="row">${role!=='C'&&(!done||role==='B')?'<button class="b2" data-a="edit">Sửa thông tin</button>':''}${role==='B'?'<button class="b3" data-a="del">Xóa hồ sơ</button>':''}</div>`}
+   <div class="row">${role!=='C'&&!done?'<button class="b2" data-a="edit">Sửa thông tin</button>':''}${role==='B'?'<button class="b3" data-a="del">Xóa hồ sơ</button>':''}</div>`}
    <div><h3 style="font-size:17px;margin-bottom:8px">Lịch sử luân chuyển</h3><div class="log">${c.log.slice().reverse().map(x=>`<div${x.late?' style="border-left-color:var(--warn)"':''}><time>${esc(x.at)} · ${esc(x.by)}</time>${esc(x.text)}</div>`).join('')}</div></div>
   </div>`);
   dlg.dataset.id=id;
@@ -1366,9 +1387,9 @@ function form(id,preId){
    <label>Họ tên người nộp *<input name="name" required value="${esc(base.name)}" autocomplete="off"></label>
    ${/* hồ sơ cũ chưa có SĐT: không bắt buộc, để sửa được họ tên và ghi chú */''}
    <label>Số điện thoại ${c&&!cleanPhone(c.phone)?'':'*'}<input name="phone" type="tel" inputmode="tel" ${c&&!cleanPhone(c.phone)?'':'required'} autocomplete="off" placeholder="Ví dụ 0905123456" value="${esc(base.phone)}">${c&&!cleanPhone(c.phone)?'<span class="hint">Hồ sơ cũ chưa có số điện thoại. Nhập được thì tốt, để trống vẫn lưu được.</span>':''}</label>
-   <div class="row"><label>Ngày tiếp nhận * (ngày/tháng/năm)<input name="received" type="date" required value="${esc(c?c.received:today())}" ${c?'disabled':`min="${addDays(today(),-3)}" max="${today()}"`}></label><label>Hạn trả kết quả (ngày/tháng/năm)<input name="due" type="date" value="${esc(c?c.due:addWorkdays(today(),t0.days,cal))}" disabled><span class="hint">Tự tính theo ngày làm việc</span></label></div>
+   <div class="row"><label>Ngày tiếp nhận * (ngày/tháng/năm)<input name="received" type="date" required value="${esc(c?c.received:today())}" ${c?'disabled':`min="${addDays(today(),-LUI_NGAY)}" max="${today()}"`}></label><label>Hạn trả kết quả (ngày/tháng/năm)<input name="due" type="date" value="${esc(c?c.due:addWorkdays(today(),t0.days,cal))}" disabled><span class="hint">Tự tính theo ngày làm việc</span></label></div>
    <div class="feeBox" id="feeBox"></div>
-   <p class="hint" style="margin:0">${c?(doiType?'Đổi được thủ tục sang thủ tục khác <b>trong cùng nhóm</b>: hạn trả tính lại từ ngày tiếp nhận theo thủ tục mới, tiền nhận và tiền chi lấy theo bảng giá mới. Không đổi được mã hồ sơ, nhóm thủ tục và ngày tiếp nhận.':'Không đổi được mã hồ sơ, thủ tục, ngày tiếp nhận và hạn trả sau khi tạo.'):'Mã hồ sơ tự cấp theo ngày tiếp nhận (số chính thức có khi lưu). Hạn trả tính theo <b>ngày làm việc</b> (trừ thứ Bảy, Chủ nhật, ngày lễ) và không sửa được sau khi lưu. Ngày tiếp nhận lùi tối đa 3 ngày.'}</p>
+   <p class="hint" style="margin:0">${c?(doiType?'Đổi được thủ tục sang thủ tục khác <b>trong cùng nhóm</b>: hạn trả tính lại từ ngày tiếp nhận theo thủ tục mới, tiền nhận và tiền chi lấy theo bảng giá mới. Không đổi được mã hồ sơ, nhóm thủ tục và ngày tiếp nhận.':'Không đổi được mã hồ sơ, thủ tục, ngày tiếp nhận và hạn trả sau khi tạo.'):'Mã hồ sơ tự cấp theo ngày tiếp nhận (số chính thức có khi lưu). Hạn trả tính theo <b>ngày làm việc</b> (trừ thứ Bảy, Chủ nhật, ngày lễ) và không sửa được sau khi lưu. Ngày tiếp nhận lùi tối đa '+LUI_NGAY+' ngày.'}</p>
    <label class="wide">Ghi chú<textarea name="note">${esc(c&&c.note)}</textarea></label>
    <div class="err" id="fErr"></div>
    <button class="b1" type="submit">${c?'Lưu thay đổi':'Tiếp nhận & chuyển xử lý'}</button>
@@ -1424,7 +1445,7 @@ function settings(){
    </div>
    ${role==='B'?`<button class="b2" data-a="csv">Sao chép danh sách hồ sơ để dán vào Excel</button>
    <h3 style="font-size:17px;margin-top:6px">Bảo mật</h3>
-   <p class="hint" style="margin:0">Mất điện thoại hoặc nghi lộ mật khẩu: bấm để đăng xuất tất cả tài khoản trên mọi máy (trừ máy này). Nhập sai mật khẩu ${5} lần sẽ bị khóa đăng nhập 15 phút.</p>
+   <p class="hint" style="margin:0">Mất điện thoại hoặc nghi lộ mật khẩu: bấm để đăng xuất tất cả tài khoản trên mọi máy (trừ máy này). Nhập sai mật khẩu ${MAX_SAI} lần sẽ bị khóa đăng nhập ${KHOA_PHUT} phút.</p>
    <button class="b3" data-a="logoutAll">Đăng xuất mọi thiết bị</button>`:''}
    ${role!=='A'?`<h3 style="font-size:17px;margin-top:6px">Nhật ký</h3>
    <p class="hint" style="margin:0">Đăng nhập, nhập sai mật khẩu, xóa và khôi phục hồ sơ, sửa tài khoản, sửa thủ tục và giá${role==='B'?' của các tài khoản A, B':' của tất cả tài khoản'}.</p>
@@ -1793,7 +1814,13 @@ dlg.addEventListener('click',async e=>{
     if(a==='saveTypes'){const t=[],seen={};
       dlg.querySelectorAll('.grp').forEach(el=>{const g=el.querySelector('.gName').value.trim();if(!g)return;
         el.querySelector('.gList').value.split('\n').map(l=>l.split('|')).filter(p=>p[0].trim()).forEach(p=>{const n=p[0].trim();if(seen[n])throw new Error('Thủ tục "'+n+'" bị trùng tên');seen[n]=1;const num=x=>Math.max(0,parseFloat(String(x||'').replace(',','.'))||0);t.push({group:g,name:n,days:Math.max(0,parseInt(p[1],10)||0),fee:num(p[2]),cost:num(p[3]),attach:/^(1|x|c[oó]|co\u0301|true)$/i.test(String(p[4]||'').trim())})})});
-      if(!t.length)throw new Error('Cần ít nhất 1 thủ tục');await call('saveTypes',{types:t});toast('Đã lưu '+t.length+' thủ tục');settings();return}
+      if(!t.length)throw new Error('Cần ít nhất 1 thủ tục');
+      const luu=async huyPre=>{await call('saveTypes',huyPre?{types:t,huyPre:huyPre}:{types:t});toast('Đã lưu '+t.length+' thủ tục'+(huyPre?', đã hủy hồ sơ thiếu kèm theo':''));render();settings()};
+      // Xóa thủ tục mà còn hồ sơ thiếu đang theo dõi: nêu rõ hồ sơ nào rồi mới cho xóa
+      const mat=preMatThuTuc(pres,types,t);
+      if(mat.length){ask('Xóa thủ tục kèm hồ sơ thiếu?','Có '+mat.length+' hồ sơ thiếu đang theo dõi thuộc thủ tục bị xóa ('+mat.map(p=>str(p.name)).slice(0,5).join(', ')+(mat.length>5?'…':'')+'). Lưu xong, những hồ sơ này chuyển sang Đã hủy, tiền đã nhận của dân vẫn xem lại được trong lịch sử.','Xóa và hủy kèm',
+        ()=>{luu(mat.map(p=>p.id)).catch(err=>toast(err.message))});return}
+      await luu(false);return}
     if(a==='saveCal'){const list=parseCal($('calOff').value,'nghi').concat(parseCal($('calWork').value,'lambu'));
       const seen={};list.forEach(x=>{if(seen[x.date])throw new Error('Ngày '+vnRaw(x.date)+' bị nhập hai lần');seen[x.date]=1});
       await call('saveCal',{cal:list});toast('Đã lưu '+list.length+' ngày');settings();return}
@@ -1862,7 +1889,6 @@ button:active{transform:translateY(1px) scale(.99)}
 
 /* --- Ô tiền thu của dân trên thẻ hồ sơ --- */
 .kic{width:22px;height:22px;flex:none;display:inline-block;vertical-align:-5px;background:center/contain no-repeat}
-.kic.coin{background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%3E%3Cellipse%20cx%3D%2712%27%20cy%3D%2716.5%27%20rx%3D%278%27%20ry%3D%273.4%27%20fill%3D%27%23d9a93f%27%2F%3E%3Cellipse%20cx%3D%2712%27%20cy%3D%2713.5%27%20rx%3D%278%27%20ry%3D%273.4%27%20fill%3D%27%23f1cc77%27%2F%3E%3Cellipse%20cx%3D%2712%27%20cy%3D%2710.5%27%20rx%3D%278%27%20ry%3D%273.4%27%20fill%3D%27%23f6d98c%27%20stroke%3D%27%23d9a93f%27%20stroke-width%3D%27.8%27%2F%3E%3Cpath%20d%3D%27M12%208.6v3.8M10.4%209.6h2.8a1%201%200%200%201%200%202h-2.4a1%201%200%200%200%200%202h2.8%27%20fill%3D%27none%27%20stroke%3D%27%23b4871f%27%20stroke-width%3D%27.9%27%20stroke-linecap%3D%27round%27%2F%3E%3C%2Fsvg%3E")}
 .kic.clock{background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27%231d6fd0%27%20stroke-width%3D%272%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Ccircle%20cx%3D%2712%27%20cy%3D%2712%27%20r%3D%278.5%27%2F%3E%3Cpath%20d%3D%27M12%207.5V12l3%202%27%2F%3E%3C%2Fsvg%3E")}
 .kic.board{background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27%236d4bc4%27%20stroke-width%3D%272%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Crect%20x%3D%275%27%20y%3D%274%27%20width%3D%2714%27%20height%3D%2717%27%20rx%3D%272.5%27%2F%3E%3Cpath%20d%3D%27M9%203h6v3H9z%27%2F%3E%3Cpath%20d%3D%27m9.5%2012.5%201.8%201.8%203.4-3.6%27%2F%3E%3C%2Fsvg%3E")}
 .kic.late{background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27%23d93a2b%27%20stroke-width%3D%272%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Ccircle%20cx%3D%2712%27%20cy%3D%2712%27%20r%3D%278.5%27%2F%3E%3Cpath%20d%3D%27M12%207.5V12l3.2%202.2%27%2F%3E%3C%2Fsvg%3E")}
@@ -2161,7 +2187,7 @@ dialog::backdrop{background:light-dark(rgba(15,23,42,.55),rgba(0,0,0,.72))}
   .kpi3.c1 b{color:var(--brand)}
   /* Chip trạng thái: cuộn ngang */
   .chips{gap:6px;padding:12px 16px 2px}
-  .chip{min-height:36px;padding:0 12px;border-radius:999px;font-size:12.5px;font-weight:600;color:var(--mut);background:var(--card);border-color:var(--line);box-shadow:none}
+  .chip{min-height:44px;padding:0 12px;border-radius:999px;font-size:12.5px;font-weight:600;color:var(--mut);background:var(--card);border-color:var(--line);box-shadow:none}
   .chip b{margin-left:5px;font-variant-numeric:tabular-nums}
   .chip.on{background:var(--brand);color:var(--on-brand);border-color:var(--brand);box-shadow:none}
   .chip.on b{color:var(--on-brand)}
@@ -2186,7 +2212,6 @@ dialog::backdrop{background:light-dark(rgba(15,23,42,.55),rgba(0,0,0,.72))}
   .case.mine{border-left:3px solid var(--brand)}
   .case.mine:has(.p-late){border-left-color:var(--s-late-dot)}
   .tl{display:grid}
-  .tl1{display:none!important}
   /* Nút nổi hình viên thuốc, nằm trên thanh tab */
   .fab{right:16px;bottom:calc(76px + env(safe-area-inset-bottom));min-height:48px;padding:0 18px 0 14px;border-radius:999px;background:var(--brand);color:var(--on-brand);font-size:14px;font-weight:700;box-shadow:0 6px 16px rgba(15,92,76,.28)}
   .fab svg{width:20px;height:20px}

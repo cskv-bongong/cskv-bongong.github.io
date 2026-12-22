@@ -5,6 +5,7 @@ on:
       - 'hosodichvu/index.html'
       - 'hosodichvu/may-chu/Code.gs'
       - 'hosodichvu/sw.js'
+      - 'hosodichvu/kiem-thu/**'
       - '.github/workflows/kiem-tra-ho-so.yml'
   pull_request:
     paths:
@@ -35,3 +36,52 @@ jobs:
               open(f'/tmp/s{i}.js', 'w', encoding='utf-8').write(m)
           PY
           for f in /tmp/s*.js; do node --check "$f"; done
+
+  # Chay bo kiem thu may chu (khong can trinh duyet): quy trinh ho so, ho so thieu,
+  # dinh kem file, chot tien ban giao, doi loai ho so, ngay lam viec, muc C
+  kiem-thu-may-chu:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Chay kiem thu may chu
+        working-directory: hosodichvu/kiem-thu
+        run: |
+          set -e
+          for t in api-test.js pre-test.js dinh-kem/file-test.js muc-c-test.js; do
+            echo "::group::$t"; node "$t" ../may-chu/Code.gs; echo "::endgroup::"
+          done
+          for t in chot-test.js doi-loai-test.js ngay-lam-viec-test.js; do
+            echo "::group::$t"; node "$t"; echo "::endgroup::"
+          done
+
+  # Chay bo kiem thu giao dien bang Playwright tren may chu thu gia lap Apps Script
+  kiem-thu-giao-dien:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Cai Playwright
+        run: npm init -y && npm i -D playwright@1.49.1 && npx playwright install --with-deps chromium
+      - name: Chay kiem thu giao dien
+        working-directory: hosodichvu/kiem-thu
+        env:
+          SHOT_DIR: /tmp/shots/
+        run: |
+          set -e
+          mkdir -p /tmp/shots
+          export NODE_PATH=$GITHUB_WORKSPACE/node_modules
+          node server.js .. ../may-chu/Code.gs 8800 &
+          for i in $(seq 1 30); do curl -sf -o /dev/null http://localhost:8800/ && break || sleep 1; done
+          node ui-test.js
+      - name: Luu anh chup man hinh
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: anh-giao-dien
+          path: /tmp/shots
+          if-no-files-found: ignore
