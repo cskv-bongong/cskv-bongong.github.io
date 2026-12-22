@@ -517,6 +517,13 @@ function nextCode(cases, received) {
   }
   return pre + ('00' + (max + 1)).slice(-Math.max(3, String(max + 1).length));
 }
+// Đếm số NGÀY LÀM VIỆC từ sau ngày a đến hết ngày b (bỏ thứ Bảy, Chủ nhật, ngày lễ).
+// Dùng cho dòng "Còn N ngày / Trễ N ngày" để khớp với cách tính hạn trả.
+function countWorkdays(a, b, cal) {
+  var d = String(a), n = 0, guard = 0;
+  while (d < String(b) && guard++ < 3660) { d = addDaysYmd(d, 1); if (isWorkday(d, cal)) n++; }
+  return n;
+}
 // Quá hạn: chưa trả, chưa xóa, hạn trả trước hôm nay
 function isLate(c, today) { return !c.deleted && !!c.due && c.status !== 'DA_TRA' && String(c.due) < String(today); }
 function hasLateNote(c) { return (c.log || []).some(function (x) { return x.late; }); }
@@ -1162,8 +1169,12 @@ function render(){
 const stageText=st=>`Đã qua ${st.stage}/4 chặng`+(st.stage<4?' · tiếp theo: '+STAGES[st.stage]:' · đã hoàn tất');
 function dueText(c){
   if(c.status==='DA_TRA')return c.result==='Từ chối'?'Đã trả (từ chối)':'Đã trả kết quả';
-  if(!c.due)return'';const d=diff(c.due,today());
-  return (d<0?`Trễ ${-d} ngày`:d===0?'Hạn hôm nay':`Còn ${d} ngày`)+' · '+vn(c.due);
+  if(!c.due)return'';
+  // Đếm theo NGÀY LÀM VIỆC cho khớp với cách tính hạn trả (bỏ thứ Bảy, Chủ nhật, ngày lễ)
+  const t=today();
+  if(c.due===t)return 'Hạn hôm nay · '+vn(c.due);
+  const sau=c.due>t,n=countWorkdays(sau?t:c.due,sau?c.due:t,cal);
+  return (n===0?'Đến hạn':sau?`Còn ${n} ngày làm việc`:`Trễ ${n} ngày làm việc`)+' · '+vn(c.due);
 }
 function card(c){
   const st=STATUS[c.status]||{label:esc(c.status),stage:0,cls:'done'};
