@@ -45,7 +45,14 @@ let r = P(B, { action: 'list', token: B });
 log(r.pres.filter(p => p.status === 'BS_HUY').length === 0, 'Bị chặn thì chưa hủy hồ sơ nào');
 log(types().some(t => t.name === 'Khai báo tạm vắng'), 'Bị chặn thì thủ tục vẫn còn');
 
-r = okr('Xác nhận rồi thì xóa được', boThuTuc('Khai báo tạm vắng', { huyPre: 1 }));
+// Xác nhận phải kèm ĐÚNG danh sách mã hồ sơ thiếu đã được cảnh báo: hồ sơ phát sinh
+// thêm sau lúc cảnh báo không được hủy lén theo xác nhận cũ.
+err('Xác nhận thiếu một hồ sơ thì vẫn bị chặn', boThuTuc('Khai báo tạm vắng', { huyPre: [p1.id] }),
+  /hồ sơ thiếu đang theo dõi/);
+log(P(B, { action: 'list' }).pres.filter(p => p.status === 'BS_HUY').length === 0, 'Xác nhận thiếu thì chưa hủy hồ sơ nào');
+err('Xác nhận bằng cờ cũ (không phải danh sách) thì bị chặn', boThuTuc('Khai báo tạm vắng', { huyPre: 1 }),
+  /hồ sơ thiếu đang theo dõi/);
+r = okr('Xác nhận đủ danh sách thì xóa được', boThuTuc('Khai báo tạm vắng', { huyPre: [p1.id, p2.id] }));
 log(!types().some(t => t.name === 'Khai báo tạm vắng'), 'Thủ tục đã bị xóa');
 const byId = {};
 P(B, { action: 'list' }).pres.forEach(p => byId[p.id] = p);

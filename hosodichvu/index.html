@@ -955,7 +955,8 @@ function demo(action,d){
     case 'saveTypes':{if(me.role==='A')throw new Error('Chỉ tài khoản toàn quyền được làm việc này');
       const tN=(d.types||[]).filter(t=>str(t.name)).map(t=>({group:str(t.group)||'Khác',name:str(t.name),days:Math.max(0,+t.days||0),fee:Math.max(0,+t.fee||0),cost:Math.max(0,+t.cost||0),attach:!!t.attach}));
       const mat=preMatThuTuc(s.pres=s.pres||[],s.types,tN);
-      if(mat.length&&!d.huyPre)throw new Error('Thủ tục bị xóa còn '+mat.length+' hồ sơ thiếu đang theo dõi ('+mat.map(p=>p.name).slice(0,5).join(', ')+'). Những hồ sơ này sẽ bị hủy kèm. Hãy xác nhận lại.');
+      const xn=Array.isArray(d.huyPre)?d.huyPre.map(String):[],chuaXn=mat.filter(p=>xn.indexOf(String(p.id))<0);
+      if(chuaXn.length)throw new Error('Thủ tục bị xóa còn '+chuaXn.length+' hồ sơ thiếu đang theo dõi ('+chuaXn.map(p=>p.name).slice(0,5).join(', ')+'). Những hồ sơ này sẽ bị hủy kèm. Hãy tải lại và xác nhận.');
       s.types=tN;if(mat.length)coreHuyPreTheoThuTuc(mat,me,now());break}
     case 'saveUser':{B();const un=str(d.username);if(!un)throw new Error('Thiếu tên đăng nhập');let u=s.users.find(x=>x.username===un);if(u&&u.role==='C')throw new Error('Tên đăng nhập này đã được dùng');
       if(u){if(un===me.username&&(d.role!=='B'||d.active===false))throw new Error('Không thể tự hạ quyền hoặc khóa chính mình');Object.assign(u,{name:str(d.name)||u.name,role:d.role,active:d.active!==false});if(d.password)u.pass=d.password}
@@ -1814,11 +1815,11 @@ dlg.addEventListener('click',async e=>{
       dlg.querySelectorAll('.grp').forEach(el=>{const g=el.querySelector('.gName').value.trim();if(!g)return;
         el.querySelector('.gList').value.split('\n').map(l=>l.split('|')).filter(p=>p[0].trim()).forEach(p=>{const n=p[0].trim();if(seen[n])throw new Error('Thủ tục "'+n+'" bị trùng tên');seen[n]=1;const num=x=>Math.max(0,parseFloat(String(x||'').replace(',','.'))||0);t.push({group:g,name:n,days:Math.max(0,parseInt(p[1],10)||0),fee:num(p[2]),cost:num(p[3]),attach:/^(1|x|c[oó]|co\u0301|true)$/i.test(String(p[4]||'').trim())})})});
       if(!t.length)throw new Error('Cần ít nhất 1 thủ tục');
-      const luu=async huyPre=>{await call('saveTypes',huyPre?{types:t,huyPre:1}:{types:t});toast('Đã lưu '+t.length+' thủ tục'+(huyPre?', đã hủy hồ sơ thiếu kèm theo':''));render();settings()};
+      const luu=async huyPre=>{await call('saveTypes',huyPre?{types:t,huyPre:huyPre}:{types:t});toast('Đã lưu '+t.length+' thủ tục'+(huyPre?', đã hủy hồ sơ thiếu kèm theo':''));render();settings()};
       // Xóa thủ tục mà còn hồ sơ thiếu đang theo dõi: nêu rõ hồ sơ nào rồi mới cho xóa
       const mat=preMatThuTuc(pres,types,t);
       if(mat.length){ask('Xóa thủ tục kèm hồ sơ thiếu?','Có '+mat.length+' hồ sơ thiếu đang theo dõi thuộc thủ tục bị xóa ('+mat.map(p=>str(p.name)).slice(0,5).join(', ')+(mat.length>5?'…':'')+'). Lưu xong, những hồ sơ này chuyển sang Đã hủy, tiền đã nhận của dân vẫn xem lại được trong lịch sử.','Xóa và hủy kèm',
-        ()=>{luu(true).catch(err=>toast(err.message))});return}
+        ()=>{luu(mat.map(p=>p.id)).catch(err=>toast(err.message))});return}
       await luu(false);return}
     if(a==='saveCal'){const list=parseCal($('calOff').value,'nghi').concat(parseCal($('calWork').value,'lambu'));
       const seen={};list.forEach(x=>{if(seen[x.date])throw new Error('Ngày '+vnRaw(x.date)+' bị nhập hai lần');seen[x.date]=1});

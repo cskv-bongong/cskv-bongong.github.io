@@ -963,9 +963,13 @@ function handle_(d) {
       var tdiff = typesDiff_(loadTypes_(), tNew);
       // Thủ tục bị xóa mà còn hồ sơ thiếu đang theo dõi: phải xác nhận, rồi hủy kèm những hồ sơ đó
       var preMat = preMatThuTuc(pres, loadTypes_(), tNew);
-      if (preMat.length && !d.huyPre) throw new Error('Thủ tục bị xóa còn ' + preMat.length
-        + ' hồ sơ thiếu đang theo dõi (' + preMat.map(function (p) { return p.name; }).slice(0, 5).join(', ')
-        + '). Những hồ sơ này sẽ bị hủy kèm. Hãy xác nhận lại.');
+      // d.huyPre là danh sách mã hồ sơ thiếu mà người dùng ĐÃ được cảnh báo và đồng ý hủy.
+      // Hồ sơ thiếu phát sinh thêm sau lúc cảnh báo sẽ không bị hủy lén: bắt xác nhận lại.
+      var xn = {}; (Array.isArray(d.huyPre) ? d.huyPre : []).forEach(function (x) { xn[str(x)] = 1; });
+      var chuaXn = preMat.filter(function (p) { return !xn[str(p.id)]; });
+      if (chuaXn.length) throw new Error('Thủ tục bị xóa còn ' + chuaXn.length
+        + ' hồ sơ thiếu đang theo dõi (' + chuaXn.map(function (p) { return p.name; }).slice(0, 5).join(', ')
+        + '). Những hồ sơ này sẽ bị hủy kèm. Hãy tải lại và xác nhận.');
       writeTypes_(tNew);
       if (preMat.length) {
         coreHuyPreTheoThuTuc(preMat, me, nowStr_());
