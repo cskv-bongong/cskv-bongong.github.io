@@ -23,7 +23,11 @@ http.createServer((req, res) => {
   if (req.url.startsWith('/__clock')) { const d = +new URL(req.url, 'http://x').searchParams.get('days') || 0; E.setOffset(d * 864e5); res.writeHead(200, cors); return res.end('ok'); }
   const f = req.url === '/' || req.url.startsWith('/?') ? 'index.html' : req.url.slice(1).split('?')[0];
   if (f === 'index.html') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(html); }
-  const p = path.join(APP, f);
-  if (fs.existsSync(p)) { res.writeHead(200); return res.end(fs.readFileSync(p)); }
+  // Chỉ phục vụ file thật nằm trong thư mục app: chặn ../ và đường dẫn tuyệt đối
+  const goc = path.resolve(APP);
+  const p = path.resolve(goc, path.normalize(f).replace(/^(\.\.(\/|\\|$))+/, ''));
+  if ((p === goc || p.startsWith(goc + path.sep)) && fs.existsSync(p) && fs.statSync(p).isFile()) {
+    res.writeHead(200); return res.end(fs.readFileSync(p));
+  }
   res.writeHead(404); res.end();
 }).listen(PORT, () => console.log('ready ' + PORT));

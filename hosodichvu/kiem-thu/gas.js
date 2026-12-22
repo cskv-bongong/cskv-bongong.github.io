@@ -79,7 +79,9 @@ function makeEnv(codePath) {
     ctx, book, props, cache,
     setOffset(ms) { offset = ms; },
     post(obj) { const r = ctx.doPost({ postData: { contents: JSON.stringify(obj) } }); return JSON.parse(r.text); },
-    run(fn) { return vm.runInContext(fn, ctx); }
+    run(fn) { return vm.runInContext(fn, ctx); },
+    // Gọi thẳng một hàm trong Code.gs với tham số là dữ liệu, không ghép chuỗi mã
+    call(ten) { return ctx[ten].apply(ctx, Array.prototype.slice.call(arguments, 1)); }
   };
 }
 module.exports = { makeEnv };

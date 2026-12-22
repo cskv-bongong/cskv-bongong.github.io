@@ -31,7 +31,7 @@ expectErr('Thiếu SĐT bị chặn', P(A, { action: 'create', name: 'X', phone:
 ['0123456789', '090512345', '09051234567', '0205123456', '84905123456', 'abc', '0905-123-45a'].forEach(p =>
   expectErr('SĐT sai bị chặn: ' + p, P(A, { action: 'create', name: 'X', phone: p, type: 'Đăng ký tạm trú' }), /không hợp lệ/));
 ['0321234567', '0561234567', '0591234567', '0701234567', '0761234567', '0791234567', '0811234567', '0891234567', '0901234567', '0941234567', '0961234567', '0991234567', '(090) 512.3456'].forEach(p =>
-  log(E.run(`(function(){try{checkPhone(${JSON.stringify(p)});return true}catch(e){return false}})()`), 'SĐT đúng được nhận: ' + p));
+  log((() => { try { E.call('checkPhone', p); return true; } catch (e) { return false; } })(), 'SĐT đúng được nhận: ' + p));
 expectErr('Thủ tục không có trong danh sách', P(A, { action: 'create', name: 'X', phone: '0905123456', type: 'Bịa' }), /không có trong danh sách/);
 expectErr('Ngày tiếp nhận tương lai bị chặn', P(A, { action: 'create', name: 'X', phone: '0905123456', type: 'Đăng ký tạm trú', received: E.run(`addDaysYmd('${today}',1)`) }), /Ngày tiếp nhận/);
 expectErr('Ngày tiếp nhận lùi 4 ngày bị chặn', P(A, { action: 'create', name: 'X', phone: '0905123456', type: 'Đăng ký tạm trú', received: E.run(`addDaysYmd('${today}',-4)`) }), /Ngày tiếp nhận/);
