@@ -237,7 +237,8 @@ function coreUpdate(cases, me, d, at, types, cal) {
   noC(me);
   var c = findCase(cases, d.id);
   if (c.deleted) throw new Error('Hồ sơ đã bị xóa');
-  if (c.status === 'DA_TRA' && me.role !== 'B') throw new Error('Hồ sơ đã trả kết quả, không sửa được');
+  // Đã trả kết quả thì khóa hẳn thông tin hồ sơ, kể cả tài khoản toàn quyền; muốn ghi thêm thì dùng Thêm ghi chú
+  if (c.status === 'DA_TRA') throw new Error('Hồ sơ đã trả kết quả, không sửa được nữa. Muốn ghi thêm thì dùng Thêm ghi chú.');
   var v = {name: lim(d.name, 'name', 'Họ tên'), phone: cleanPhone(d.phone), note: lim(d.note, 'note', 'Ghi chú')};
   if (!v.name) throw new Error('Cần nhập họ tên');
   if (v.phone !== cleanPhone(c.phone)) v.phone = checkPhone(v.phone); // hồ sơ cũ chưa có SĐT vẫn sửa được phần khác
@@ -433,6 +434,22 @@ function viewPres(pres, role) {
   return pres.filter(function (p) { return p.status === 'BS_CHO'; }).map(function (p) {
     return {id: p.id, name: p.name, phone: p.phone, type: p.type, group: p.group, status: p.status};
   });
+}
+// Xóa một thủ tục khỏi Cài đặt thì hủy kèm hồ sơ thiếu CHƯA được tiếp nhận của thủ tục đó.
+// Hồ sơ thiếu đang giữ tiền của dân nên chỉ đánh dấu "Đã hủy" (vẫn tra lại được), không xóa hẳn.
+// Hồ sơ thiếu đã thành hồ sơ chính thức (BS_XONG) thì giữ nguyên, vì đã có mã và đã tính doanh thu.
+function preMatThuTuc(pres, oldTypes, newTypes) {
+  var con = {}, mat = {};
+  (newTypes || []).forEach(function (t) { var n = str(t.name); if (n) con[n] = 1; });
+  (oldTypes || []).forEach(function (t) { if (!con[str(t.name)]) mat[str(t.name)] = 1; });
+  return (pres || []).filter(function (p) { return mat[str(p.type)] && (p.status === 'BS_LAM' || p.status === 'BS_CHO'); });
+}
+function coreHuyPreTheoThuTuc(list, me, at) {
+  (list || []).forEach(function (p) {
+    p.status = 'BS_HUY';
+    p.log.push({at: at, by: me.name, text: 'Hủy hồ sơ thiếu: thủ tục "' + str(p.type) + '" đã bị xóa khỏi Cài đặt'});
+  });
+  return (list || []).length;
 }
 // ===== CHỐT TIỀN BÀN GIAO PHẦN CHI =====
 // Mỗi tuần (thứ Hai → Chủ nhật), tiền chi của hồ sơ tiếp nhận trong tuần được bàn giao cho cán bộ
@@ -944,7 +961,18 @@ function handle_(d) {
       if (!(d.types || []).some(function (t) { return str(t.name); })) throw new Error('Cần ít nhất 1 thủ tục');
       var tNew = me.role === 'C' ? onlyAttach_(loadTypes_(), d.types) : d.types;
       var tdiff = typesDiff_(loadTypes_(), tNew);
+      // Thủ tục bị xóa mà còn hồ sơ thiếu đang theo dõi: phải xác nhận, rồi hủy kèm những hồ sơ đó
+      var preMat = preMatThuTuc(pres, loadTypes_(), tNew);
+      if (preMat.length && !d.huyPre) throw new Error('Thủ tục bị xóa còn ' + preMat.length
+        + ' hồ sơ thiếu đang theo dõi (' + preMat.map(function (p) { return p.name; }).slice(0, 5).join(', ')
+        + '). Những hồ sơ này sẽ bị hủy kèm. Hãy xác nhận lại.');
       writeTypes_(tNew);
+      if (preMat.length) {
+        coreHuyPreTheoThuTuc(preMat, me, nowStr_());
+        preMat.forEach(savePre_);
+        logLogin_(me.username, 'Hủy hồ sơ thiếu theo thủ tục bị xóa',
+          preMat.map(function (p) { return p.name + ' (' + p.type + ')'; }).join('; ').slice(0, 1000), me.role);
+      }
       if (tdiff) logLogin_(me.username, 'Sửa thủ tục / giá', tdiff, me.role);
       break;
     case 'saveCal':
