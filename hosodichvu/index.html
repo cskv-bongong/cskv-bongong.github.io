@@ -1115,6 +1115,12 @@ $('refreshBtn').onclick=()=>call('list').then(()=>{render();toast('Đã cập nh
 const late=c=>!c.deleted&&c.due&&c.status!=='DA_TRA'&&diff(c.due,today())<0;
 const live=()=>cases.filter(c=>!c.deleted);
 const mine=c=>sess&&!c.deleted&&STATUS[c.status]&&STATUS[c.status].owner===sess.user.role;
+// ===== Màn hình chính chỉ tính TRONG THÁNG =====
+// Việc chưa xong luôn hiện (mọi tháng, để không sót); hồ sơ đã trả kết quả hoặc đã xóa chỉ hiện
+// nếu kết thúc trong tháng này. Nhờ vậy số ở chip "Tất cả" vẫn bằng tổng các chip còn lại.
+const thangNay=s=>String(s||'').slice(0,7)===today().slice(0,7);
+const ketThuc=c=>c.deleted?atToDate(c.deletedAt):doneOf(c); // ngày hồ sơ khép lại
+const trongThang=c=>!(c.deleted||c.status==='DA_TRA')||thangNay(ketThuc(c));
 // ===== Phần riêng cho màn hình rộng: lời chào, ô số liệu, thẻ tổng ở menu trái =====
 // (CSS ẩn các phần này trên điện thoại nên bản APK không đổi)
 const THU=['Chủ nhật','Thứ Hai','Thứ Ba','Thứ Tư','Thứ Năm','Thứ Sáu','Thứ Bảy'];
@@ -1125,21 +1131,26 @@ function deskHeader(cnt,role){
   const u=sess.user;
   $('sideWho').textContent='Xin chào';
   $('hero').innerHTML=`<div><h2>${esc(chaoGio())}, ${esc(u.name||u.username)}</h2>
-    <p>Hôm nay có ${cnt.all} hồ sơ đang theo dõi${cnt.late?` · <b>${cnt.late}</b> hồ sơ đã quá hạn`:' · không có hồ sơ quá hạn'}</p></div>
+    <p>Tháng này đã xử lý ${cnt.DA_TRA||0} hồ sơ · đang xử lý ${Math.max(0,cnt.all-(cnt.DA_TRA||0))} hồ sơ${cnt.late?` · <b>${cnt.late}</b> hồ sơ đã quá hạn`:''}</p></div>
     <div class="day">Hôm nay<b>${esc(ngay)}</b></div>`;
   const K=[['DANG_XL','Đang xử lý','c1','clock'],['CHO_TRA','Chờ trả kết quả','c2','board'],['late','Quá hạn','c4','late']];
   $('kpis').innerHTML=K.map(([k,l,c,ic])=>`<button class="kpi3 ${c}" data-f="${k}"><i class="kic ${ic}"></i><div><b>${cnt[k]||0}</b><span>${l}</span></div></button>`).join('')
-   +`<div class="kpi3 c3 money"><i class="kic coin"></i><div><span class="lbl">Phí &amp; Lệ phí đã thu</span><b>${money(cnt.fee)}</b><span>${cnt.all} hồ sơ</span></div></div>`;
+   +`<div class="kpi3 c3 money"><i class="kic coin"></i><div><span class="lbl">Phí &amp; Lệ phí đã thu</span><b>${money(cnt.fee)}</b><span>${cnt.feeN} hồ sơ tháng này</span></div></div>`;
   $('sidecard').innerHTML=`<span class="t">Tổng hồ sơ đang theo dõi</span><b>${cnt.all}</b>
-    <div class="ln"><span>Phí &amp; lệ phí</span><em>${money(cnt.fee)}</em></div>
+    <div class="ln"><span>Phí &amp; lệ phí tháng này</span><em>${money(cnt.fee)}</em></div>
     <div class="ln"><span>Đã trả kết quả</span><em>${cnt.DA_TRA||0}</em></div>
     <div class="ln"><span>Quá hạn</span><em>${cnt.late||0}</em></div>`;
 }
 function render(){
   if(!sess)return;
   const role=sess.user.role;
-  const L=live(),cnt={all:L.length,late:0,todo:0,fee:0,deleted:cases.length-L.length};Object.keys(STATUS).forEach(k=>cnt[k]=0);
-  L.forEach(c=>{cnt[c.status]=(cnt[c.status]||0)+1;if(late(c))cnt.late++;if(mine(c))cnt.todo++;cnt.fee+=+c.fee||0});
+  // Tìm kiếm hoặc lọc theo ngày thì xem lại được hồ sơ mọi tháng, còn lại chỉ tính trong tháng
+  const moiThang=!!(q.trim()||fd.a||fd.b);
+  const B=moiThang?cases:cases.filter(trongThang);
+  const L=B.filter(c=>!c.deleted),cnt={all:L.length,late:0,todo:0,fee:0,feeN:0,deleted:B.length-L.length};Object.keys(STATUS).forEach(k=>cnt[k]=0);
+  L.forEach(c=>{cnt[c.status]=(cnt[c.status]||0)+1;if(late(c))cnt.late++;if(mine(c))cnt.todo++});
+  // Tiền tính theo NGÀY TIẾP NHẬN trong tháng này, không phụ thuộc bộ lọc đang bật
+  cases.forEach(c=>{if(!c.deleted&&thangNay(c.received)){cnt.fee+=+c.fee||0;cnt.feeN++}});
   const todoText=role==='A'?'Hồ sơ chờ trả kết quả hoặc cần bổ sung':'Hồ sơ chờ bạn tiếp nhận và đang xử lý';
   $('todo').hidden=role==='C';
   $('todo').className='todo'+(filter==='todo'?' on':'');
@@ -1159,7 +1170,7 @@ function render(){
   const fOn=!!(fd.a||fd.b||fd.by||fd.as);
   $('ftog').classList.toggle('on',fOn);$('ftog').textContent=fOn?'Đang lọc theo ngày / người':'Lọc theo ngày và người tiếp nhận / xử lý';
   const qq=foldVN(q.trim()),qp=foldVN(cleanPhone(q)); // gõ SĐT có dấu cách, dấu chấm vẫn tìm được
-  const rows=cases.filter(c=>{
+  const rows=B.filter(c=>{
     if((filter==='deleted')!==!!c.deleted)return false;
     if(filter==='todo'&&!mine(c))return false;
     if(filter==='late'&&!late(c))return false;
@@ -1181,6 +1192,8 @@ function render(){
     ?`<div class="empty">Không có hồ sơ nào khớp với tìm kiếm và bộ lọc đang bật.<br><button class="b2" id="clrAll">Bỏ mọi bộ lọc</button> ${newBtn2}</div>`
     :filter==='todo'
     ?`<div class="empty">Không có hồ sơ nào đang chờ bạn. Tốt lắm!<br><button class="b2" id="allBtn">Xem tất cả hồ sơ</button> ${newBtn2}</div>`
+    :cases.length
+    ?`<div class="empty">Tháng này chưa có hồ sơ nào. Hồ sơ đã trả kết quả của tháng trước vẫn tìm lại được bằng ô tìm kiếm hoặc lọc theo ngày.${role!=='C'?'<br><button class="b2" id="newBtn2">Tiếp nhận hồ sơ mới</button>':''}</div>`
     :`<div class="empty">Chưa có hồ sơ nào.${role!=='C'?'<br><button class="b2" id="newBtn2">Tiếp nhận hồ sơ đầu tiên</button>':''}</div>`;
   // Danh sách trống: việc cần làm nằm ngay trong ô trống nên ẩn nút nổi, tránh che chữ
   $('newBtn').hidden=role==='C'||!rows.length;
