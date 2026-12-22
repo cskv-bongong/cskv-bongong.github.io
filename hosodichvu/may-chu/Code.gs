@@ -127,6 +127,13 @@ function nextCode(cases, received) {
   }
   return pre + ('00' + (max + 1)).slice(-Math.max(3, String(max + 1).length));
 }
+// Đếm số NGÀY LÀM VIỆC từ sau ngày a đến hết ngày b (bỏ thứ Bảy, Chủ nhật, ngày lễ).
+// Dùng cho dòng "Còn N ngày / Trễ N ngày" để khớp với cách tính hạn trả.
+function countWorkdays(a, b, cal) {
+  var d = String(a), n = 0, guard = 0;
+  while (d < String(b) && guard++ < 3660) { d = addDaysYmd(d, 1); if (isWorkday(d, cal)) n++; }
+  return n;
+}
 // Quá hạn: chưa trả, chưa xóa, hạn trả trước hôm nay
 function isLate(c, today) { return !c.deleted && !!c.due && c.status !== 'DA_TRA' && String(c.due) < String(today); }
 function hasLateNote(c) { return (c.log || []).some(function (x) { return x.late; }); }
