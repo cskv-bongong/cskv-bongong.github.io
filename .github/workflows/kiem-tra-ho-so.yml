@@ -50,7 +50,7 @@ jobs:
         working-directory: hosodichvu/kiem-thu
         run: |
           set -e
-          for t in api-test.js pre-test.js dinh-kem/file-test.js muc-c-test.js; do
+          for t in api-test.js pre-test.js dinh-kem/file-test.js muc-c-test.js luu-tam-test.js; do
             echo "::group::$t"; node "$t" ../may-chu/Code.gs; echo "::endgroup::"
           done
           for t in chot-test.js doi-loai-test.js ngay-lam-viec-test.js; do

@@ -249,6 +249,9 @@ textarea{min-height:70px;resize:vertical}
 .rtab .cwait{font-size:12px;color:var(--mut)}
 .rscroll{overflow-x:auto;border:1px solid var(--line);border-radius:14px}
 .urow{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px;display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
+.banmoi{position:fixed;left:50%;top:calc(8px + env(safe-area-inset-top));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 12px;border-radius:12px;font-size:14px;z-index:30;max-width:94vw;display:flex;gap:10px;align-items:center}
+.banmoi[hidden]{display:none}
+.banmoi button{background:var(--bg);color:var(--ink);border:0;border-radius:8px;padding:6px 10px;font:inherit;font-weight:600;min-height:36px;cursor:pointer}
 .toast{position:fixed;left:50%;bottom:calc(150px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:20;max-width:90vw}
 .toast.on{opacity:1}
 .busy{position:fixed;top:0;left:0;height:3px;background:#7fb2f5;width:30%;z-index:30;animation:ld 1s infinite linear}
@@ -410,6 +413,7 @@ input[readonly],input:disabled,select:disabled,textarea[readonly]{background:lig
 <dialog id="dlg"></dialog>
 <dialog id="dlg2"></dialog>
 <div class="toast" id="toast"></div>
+<div class="banmoi" id="banMoi" hidden>Đã có bản cập nhật của app. <button type="button" id="banMoiBtn">Tải lại ngay</button></div>
 <div class="busy" id="busy" hidden></div>
 
 <script>window.QLHS_API='https://script.google.com/macros/s/AKfycbyeTtQELKJn77BrdJGkVHf-mOyDQFqLCSXhsRmHKhItxOoICVCdyuj2cmZuQaxvGlFv/exec';</script>
@@ -990,10 +994,10 @@ function demo(action,d){
 }
 
 // ---------- Lưu tạm trên máy (mở app hiện dữ liệu ngay) ----------
-let since=0;
+let since=0,mrev='';
 const cacheKey=()=>sess&&sess.user?'qlhs2-cache-'+sess.user.username:'';
-function saveCache(){if(apiUrl&&cacheKey())ls.set(cacheKey(),{cases,pres,types,users,locks,cal,since,at:Date.now()})}
-function loadCache(){const c=cacheKey()&&ls.get(cacheKey());if(c&&c.cases){cases=c.cases;pres=c.pres||[];types=c.types||[];users=c.users||[];locks=c.locks||[];if(c.cal)cal=c.cal;since=c.since||0;return true}return false}
+function saveCache(){if(apiUrl&&cacheKey())ls.set(cacheKey(),{cases,pres,types,users,locks,cal,since,mrev,at:Date.now()})}
+function loadCache(){const c=cacheKey()&&ls.get(cacheKey());if(c&&c.cases){cases=c.cases;pres=c.pres||[];types=c.types||[];users=c.users||[];locks=c.locks||[];if(c.cal)cal=c.cal;since=c.since||0;mrev=c.mrev||'';return true}return false}
 function clearCache(){try{Object.keys(localStorage).filter(k=>k.indexOf('qlhs2-cache-')===0).forEach(k=>localStorage.removeItem(k))}catch(e){}}
 
 // ---------- Gọi máy chủ ----------
@@ -1003,7 +1007,7 @@ async function call(action,data={}){
     let r;
     if(!apiUrl){r=JSON.parse(JSON.stringify(demo(action,data)))}
     else{
-      const body=Object.assign({action,token:sess&&sess.token},action==='login'?{}:{since:since||0},data);
+      const body=Object.assign({action,token:sess&&sess.token},action==='login'?{}:{since:since||0,mrev:types.length?mrev:''},data);
       const resp=await fetch(apiUrl,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body)});
       r=await resp.json();
       if(!r.ok){if(r.auth){logout(true)}throw new Error(r.error||'Lỗi máy chủ')}
@@ -1016,7 +1020,7 @@ async function call(action,data={}){
         if(miss)since=0; // thiếu dữ liệu: lần sau tải lại toàn bộ
         else if(r.now)since=r.now;
       }else{cases=r.cases;if(r.now)since=r.now}
-      types=r.types||types;users=r.users||users;cal=r.cal||cal;if(r.pres)pres=r.pres;if(r.locks)locks=r.locks;saveCache();
+      if(r.mrev)mrev=r.mrev;types=r.types||types;users=r.users||users;cal=r.cal||cal;if(r.pres)pres=r.pres;if(r.locks)locks=r.locks;saveCache();
     }
     return r;
   }catch(e){
@@ -1082,7 +1086,7 @@ async function doLogin(username,password){
 }
 $('loginForm').onsubmit=e=>{e.preventDefault();const f=e.target,pw=f.password.value;f.password.value='';doLogin(f.username.value.trim(),pw)};
 document.querySelectorAll('[data-demo]').forEach(b=>b.onclick=()=>doLogin(b.dataset.demo,'123'));
-function logout(expired){if(expired!==true&&sess&&apiUrl){const t=sess.token;fetch(apiUrl,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'logout',token:t})}).catch(()=>{})}clearInterval(timer);clearCache();since=0;sess=null;ls.del('qlhs2-sess');ls.del('qlhs2-last');cases=[];pres=[];types=[];users=[];locks=[];showLogin();if(expired===true)$('loginErr').textContent='Phiên đăng nhập hết hạn, hãy đăng nhập lại.'}
+function logout(expired){if(expired!==true&&sess&&apiUrl){const t=sess.token;fetch(apiUrl,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'logout',token:t})}).catch(()=>{})}clearInterval(timer);clearCache();[...fileTam.keys()].forEach(quenFile);since=0;mrev='';sess=null;ls.del('qlhs2-sess');ls.del('qlhs2-last');cases=[];pres=[];types=[];users=[];locks=[];showLogin();if(expired===true)$('loginErr').textContent='Phiên đăng nhập hết hạn, hãy đăng nhập lại.'}
 $('outBtn').onclick=logout;
 
 // Tự đăng xuất khi lâu không dùng (bảo vệ dữ liệu nếu mất điện thoại)
@@ -1091,9 +1095,12 @@ let lastTouch=0;
 const touch=()=>{if(sess&&apiUrl&&Date.now()-lastTouch>60000){lastTouch=Date.now();ls.set('qlhs2-last',lastTouch)}};
 function idleOut(){const t=ls.get('qlhs2-last');if(sess&&apiUrl&&t&&Date.now()-t>IDLE_H*36e5){logout();$('loginErr').textContent='Đã tự đăng xuất do không dùng quá '+IDLE_H+' giờ. Hãy đăng nhập lại.';return true}return false}
 ['click','keydown','touchstart'].forEach(ev=>document.addEventListener(ev,touch,{passive:true}));
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)idleOut()});
+// Quay lại app thì lấy dữ liệu mới ngay, khỏi phải chờ hết 3 phút
+document.addEventListener('visibilitychange',()=>{if(document.hidden)return;if(idleOut())return;
+  if(sess&&apiUrl&&!dlg.open)call('list').then(render).catch(()=>{})});
 
 let timer=null;
+const TU_CAP_NHAT=18e4; // tự lấy dữ liệu mới mỗi 3 phút; quay lại app là lấy ngay
 async function start(){
   if(idleOut())return;
   lastTouch=0;touch();
@@ -1107,7 +1114,7 @@ async function start(){
   const had=loadCache();
   render();
   try{await call('list');render()}catch(e){toast(had?'Đang hiện dữ liệu lưu lần trước. '+e.message:e.message)}
-  clearInterval(timer);if(apiUrl)timer=setInterval(()=>{if(idleOut())return;if(!dlg.open)call('list').then(render).catch(()=>{})},60000);
+  clearInterval(timer);if(apiUrl)timer=setInterval(()=>{if(idleOut())return;if(!dlg.open&&!document.hidden)call('list').then(render).catch(()=>{})},TU_CAP_NHAT);
 }
 $('refreshBtn').onclick=()=>call('list').then(()=>{render();toast('Đã cập nhật')}).catch(e=>toast(e.message));
 
@@ -1281,9 +1288,23 @@ function sure(btn,key,label){if(armed===key){armed=null;return true}armed=key;bt
 
 const kb=n=>n>=1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';
 const toB64=f=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]||'');r.onerror=()=>no(new Error('Không đọc được file "'+f.name+'"'));r.readAsDataURL(f)});
-async function fileBlob(id,fid){const r=await call('getFile',{id,fid});const f=r&&r.file;if(!f||!f.data)throw new Error('Không tải được file');
-  const bin=atob(f.data),u8=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u8[i]=bin.charCodeAt(i);
-  return {name:f.name,mime:f.mime,bytes:u8,b64:f.data,url:URL.createObjectURL(new Blob([u8],{type:f.mime}))}}
+// Nhớ file vừa tải (tối đa 3): Xem rồi In rồi Tải về không phải tải lại từ máy chủ lần nữa
+const fileTam=new Map(),fileBo=new Set();
+// Bỏ file khỏi bộ nhớ: thu hồi địa chỉ vì file không còn được phép xem nữa
+function quenFile(fid){const f=fileTam.get(fid);if(f){try{URL.revokeObjectURL(f.url)}catch(e){}}fileTam.delete(fid);fileBo.add(fid)}
+async function fileBlob(id,fid){
+  const san=fileTam.get(fid);if(san)return san;
+  fileBo.delete(fid);
+  const r=await call('getFile',{id,fid});const f=r&&r.file;if(!f||!f.data)throw new Error('Không tải được file');
+  // Để trình duyệt tự giải mã base64: nhanh hơn hẳn so với tự chạy vòng lặp từng ký tự trong app
+  const blob=await (await fetch('data:'+(f.mime||'application/octet-stream')+';base64,'+f.data)).blob();
+  const out={name:f.name,mime:f.mime,bytes:new Uint8Array(await blob.arrayBuffer()),b64:f.data,url:URL.createObjectURL(blob)};
+  if(fileBo.has(fid))return out;        // vừa bị bỏ trong lúc đang tải: dùng một lần rồi thôi, không cất lại
+  // Đầy thì chỉ buông cái cũ nhất, KHÔNG thu hồi địa chỉ (cửa sổ xem file đó có thể vẫn đang mở)
+  while(fileTam.size>=3)fileTam.delete(fileTam.keys().next().value);
+  fileTam.set(fid,out);
+  return out;
+}
 let fileDangXem=null; // file đang mở trong app, để nút In gửi sang phần in của Android
 // Trình đọc PDF (pdf.js) chỉ tải về khi mở file PDF lần đầu, sau đó máy tự nhớ
 async function loadPdfJs(){
@@ -1329,13 +1350,12 @@ async function viewInApp(id,fid,name){
   if(window.InHoSo&&$('fvNut'))$('fvNut').insertAdjacentHTML('afterbegin','<button class="b1" data-a="inFile">In</button>');
   if(f.mime==='application/pdf'){
     msg.textContent='Đang mở file PDF…';
-    try{await renderPdf(f.bytes,box,msg)}
+    try{await renderPdf(f.bytes.slice(),box,msg)}
     catch(err){if(document.body.contains(box))msg.textContent='Không mở được file PDF: '+err.message+'. Anh mở hồ sơ này trên máy tính để xem và in.'}
   }else{
     msg.textContent='';
     box.innerHTML=`<img src="${f.url}" alt="${esc(f.name)}" style="width:100%;border-radius:12px;background:#fff">`;
   }
-  setTimeout(()=>URL.revokeObjectURL(f.url),9e5);
 }
 // Khối file kết quả: B (hoặc giám sát làm thay) đính kèm ở bước bàn giao, A xem và in khi trả cho dân
 function fileBox(c,role){
@@ -1793,7 +1813,7 @@ dlg.addEventListener('click',async e=>{
       b.disabled=true;const files=[];
       for(const f of list)files.push({name:f.name,mime:f.type,data:await toB64(f)});
       await call('upload',{id,files});toast('Đã đính kèm '+files.length+' file');detail(id);return}
-    if(a==='delFile'){if(sure(b,'df'+b.dataset.f,'Bấm lần nữa để bỏ')){await call('delFile',{id,fid:b.dataset.f});toast('Đã bỏ file đính kèm');detail(id)}return}
+    if(a==='delFile'){if(sure(b,'df'+b.dataset.f,'Bấm lần nữa để bỏ')){await call('delFile',{id,fid:b.dataset.f});quenFile(b.dataset.f);toast('Đã bỏ file đính kèm');detail(id)}return}
     if(a==='viewFile'){const cv=cases.find(x=>x.id===id),fv=filesOf(cv).find(x=>x.fid===b.dataset.f)||{};
       if(inApp())return viewInApp(id,b.dataset.f,fv.name);
       const w=window.open('','_blank'); // trên máy tính: mở cửa sổ ngay khi người dùng bấm, nếu chờ tải xong mới mở sẽ bị chặn
@@ -1813,7 +1833,6 @@ dlg.addEventListener('click',async e=>{
           +'<scr'+'ipt>function inFile(){try{var i=document.querySelector("iframe");if(i&&i.contentWindow){i.contentWindow.focus();i.contentWindow.print();return}}catch(e){}window.focus();window.print()}'
           +(pdf?'':'window.addEventListener("load",function(){window.focus();window.print()});')+'</scr'+'ipt>');
         w.document.close();
-        setTimeout(()=>URL.revokeObjectURL(f.url),9e5);
       }catch(e){try{w.close()}catch(x){}throw e}
       return}
     if(a==='inFile'){if(!window.InHoSo)throw new Error('Bản app này chưa in được, hãy cài lại app bản mới');
@@ -1821,7 +1840,7 @@ dlg.addEventListener('click',async e=>{
       window.InHoSo.inFile(fileDangXem.name,fileDangXem.mime,fileDangXem.b64);
       toast('Đang mở hộp thoại in của điện thoại');return}
     if(a==='dlFile'){const f=await fileBlob(id,b.dataset.f),el=document.createElement('a');
-      el.href=f.url;el.download=f.name;document.body.appendChild(el);el.click();el.remove();setTimeout(()=>URL.revokeObjectURL(f.url),3e5);toast('Đang tải '+f.name);return}
+      el.href=f.url;el.download=f.name;document.body.appendChild(el);el.click();el.remove();toast('Đang tải '+f.name);return}
     if(a==='user')return userForm(b.dataset.u);
     if(a==='addGroup'){$('grpBox').insertAdjacentHTML('beforeend',grpCard('',[]));$('grpBox').lastElementChild.querySelector('.gName').focus();return}
     if(a==='saveTypes'){const t=[],seen={};
@@ -1849,7 +1868,12 @@ dlg.addEventListener('click',async e=>{
 
 if(sess){start()}else{showLogin()}
 // Mở được app khi mất mạng (hiện dữ liệu lưu lần trước); luôn ưu tiên bản mới nhất khi có mạng
-if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+// App hiện bản đã lưu trong máy cho nhanh; có bản mới thì hiện thanh mời tải lại
+if('serviceWorker' in navigator&&location.protocol==='https:'){
+  navigator.serviceWorker.register('sw.js').catch(()=>{});
+  navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.banMoi)$('banMoi').hidden=false});
+}
+$('banMoiBtn').onclick=()=>{$('banMoi').hidden=true;location.reload()};
 }
 </script>
 

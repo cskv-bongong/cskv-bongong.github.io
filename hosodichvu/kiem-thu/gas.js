@@ -23,7 +23,7 @@ function makeEnv(codePath) {
   P.setFrozenRows = ok;
   P.deleteRows = function (start, n) { this.data.splice(start - 1, n); };
   P.deleteRow = function (r) { this.data.splice(r - 1, 1); };
-  P.getDataRange = function () { const s = this; return { getValues: () => s.data.map(r => { const w = s.getLastColumn(); const o = r.slice(); while (o.length < w) o.push(''); return o.map(v => conv(v, s)); }) }; };
+  P.getDataRange = function () { const s = this; book.reads = (book.reads || 0) + 1; book.readsBy = book.readsBy || {}; book.readsBy[s.name] = (book.readsBy[s.name] || 0) + 1; return { getValues: () => s.data.map(r => { const w = s.getLastColumn(); const o = r.slice(); while (o.length < w) o.push(''); return o.map(v => conv(v, s)); }) }; };
   function conv(v, s) { return v; }
   P.getRange = function (a, b, c, d) {
     const s = this;
@@ -59,8 +59,21 @@ function makeEnv(codePath) {
   const ctx = {
     Date: FDate, Math, JSON, String, Number, Object, Array, Error, RegExp, isNaN, parseInt, parseFloat, encodeURIComponent, unescape, escape,
     SpreadsheetApp: { openById: () => ss, getActiveSpreadsheet: () => ss, flush: ok },
-    CacheService: { getScriptCache: () => ({ get: k => cache[k] || null, put: (k, v) => { cache[k] = v; }, remove: k => { delete cache[k]; }, removeAll: ks => ks.forEach(k => delete cache[k]) }) },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = String(v); }, deleteProperty: k => { delete props[k]; }, getProperties: () => Object.assign({}, props) }) },
+    CacheService: { getScriptCache: () => ({
+      get: k => (k in cache ? cache[k] : null),
+      getAll: ks => { const o = {}; ks.forEach(k => { if (k in cache) o[k] = cache[k]; }); return o; },
+      put: (k, v) => { cache[k] = v; },
+      putAll: o => { Object.keys(o).forEach(k => { cache[k] = o[k]; }); },
+      remove: k => { delete cache[k]; },
+      removeAll: ks => ks.forEach(k => delete cache[k])
+    }) },
+    PropertiesService: { getScriptProperties: () => ({
+      getProperty: k => (k in props ? props[k] : null),
+      setProperty: (k, v) => { props[k] = String(v); },
+      setProperties: o => { Object.keys(o).forEach(k => { props[k] = String(o[k]); }); },
+      deleteProperty: k => { delete props[k]; },
+      getProperties: () => Object.assign({}, props)
+    }) },
     LockService: { getScriptLock: () => ({ waitLock: ok, releaseLock: ok }) },
     Utilities: {
       formatDate: (d, tz, f) => { const p = fmtParts(d, tz); return f.replace('yyyy', p.year).replace('MM', p.month).replace('dd', p.day).replace('HH', p.hour).replace('mm', p.minute); },
