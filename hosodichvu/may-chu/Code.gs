@@ -534,6 +534,36 @@ function rows_(name, headers) {
 function cacheGet_(k) { try { var v = CacheService.getScriptCache().get(k); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
 function cachePut_(k, v) { try { CacheService.getScriptCache().put(k, JSON.stringify(v), 21600); } catch (e) {} }
 function cacheClear_() { try { CacheService.getScriptCache().removeAll(['users', 'types', 'cal']); } catch (e) {} }
+// Số hiệu dữ liệu: mỗi lần ghi là đổi, nên bản lưu tạm cũ không bao giờ bị đọc nhầm.
+function dataRev_() { try { return props_().getProperty('dataRev') || '0'; } catch (e) { return String(Date.now()); } }
+function metaRev_() { try { return props_().getProperty('metaRev') || '0'; } catch (e) { return String(Date.now()); } }
+function bumpRev_(meta) {
+  var v = String(Date.now()) + '-' + Math.floor(Math.random() * 1000);
+  try { var o = {dataRev: v}; if (meta) o.metaRev = v; props_().setProperties(o); } catch (e) {}
+}
+// Danh sách hồ sơ dài hơn 100 KB nên phải cắt thành nhiều mảnh mới cất được vào bộ nhớ tạm.
+var CHUNK_CHARS = 32000, CHUNK_MAX = 25;
+function bigGet_(key) {
+  try {
+    var c = CacheService.getScriptCache(), n = Number(c.get(key));
+    if (!(n > 0)) return null;
+    var ks = [], i;
+    for (i = 0; i < n; i++) ks.push(key + '_' + i);
+    var got = c.getAll(ks), s = '';
+    for (i = 0; i < n; i++) { if (got[ks[i]] == null) return null; s += got[ks[i]]; }
+    return JSON.parse(s);
+  } catch (e) { return null; }
+}
+function bigPut_(key, val) {
+  try {
+    var s = JSON.stringify(val), n = Math.ceil(s.length / CHUNK_CHARS) || 1;
+    if (n > CHUNK_MAX) return;
+    var o = {}, i;
+    for (i = 0; i < n; i++) o[key + '_' + i] = s.substr(i * CHUNK_CHARS, CHUNK_CHARS);
+    o[key] = String(n);
+    CacheService.getScriptCache().putAll(o, 21600);
+  } catch (e) {}
+}
 // Lịch ngày nghỉ lễ / làm bù (trang NgayLe). Lần đầu chưa có trang thì nạp lịch mặc định.
 function loadCal_() {
   var c = cacheGet_('cal'); if (c) return c;
@@ -557,6 +587,7 @@ function cleanCal_(list) {
   return out.sort(function (a, b) { return a.date < b.date ? -1 : 1; });
 }
 function writeCal_(list) {
+  bumpRev_(true);
   var ts = sheet_('NgayLe', H_CAL);
   var vals = cleanCal_(list).map(function (x) { return [x.date, x.kind, x.name]; });
   if (vals.length) ts.getRange(2, 1, vals.length, H_CAL.length).setNumberFormat('@').setValues(vals);
@@ -567,6 +598,7 @@ function writeCal_(list) {
 function users_() { var u = cacheGet_('users'); if (!u) { u = rows_('TaiKhoan', H_USER); cachePut_('users', u); } return u; }
 function writeRow_(name, headers, obj, row) {
   if (name === 'TaiKhoan' || name === 'ThuTuc') cacheClear_();
+  bumpRev_(name === 'TaiKhoan' || name === 'ThuTuc' || name === 'ChotChi');
   var s = sheet_(name, headers);
   var vals = [headers.map(function (h) { var x = obj[h]; return x == null ? '' : (typeof x === 'object' ? JSON.stringify(x) : String(x)); })];
   if (row) s.getRange(row, 1, 1, headers.length).setValues(vals);
@@ -617,21 +649,32 @@ function checkPass_(u, pass) {
 }
 function setPass_(u, pass) { u.salt = Utilities.getUuid(); u.hash = hashV2_(u.salt, String(pass)); return u; }
 function checkNewPass_(p) { if (String(p || '').length < MK_TOI_THIEU) throw new Error('Mật khẩu cần ít nhất ' + MK_TOI_THIEU + ' ký tự'); }
-function loadCases_() {
+function readCases_() {
   return rows_('HoSo', H_CASE).map(function (c) {
     try { c.log = JSON.parse(c.log || '[]'); } catch (e) { c.log = []; }
     try { c.files = JSON.parse(c.files || '[]'); } catch (e) { c.files = []; }
     return c;
   });
 }
+function loadCases_() {
+  var key = 'hs_' + dataRev_(), hit = bigGet_(key);
+  if (hit) return hit;
+  var out = readCases_();
+  bigPut_(key, out);
+  return out;
+}
 function saveCase_(c) { c.rev = Date.now(); writeRow_('HoSo', H_CASE, c, c._row); }
 // Hồ sơ thiếu (trang HoSoThieu): B nhận hồ sơ chưa đủ giấy tờ, tự đi bổ sung
 function loadPres_() {
-  return rows_('HoSoThieu', H_PRE).map(function (p) {
+  var key = 'hst_' + dataRev_(), hit = bigGet_(key);
+  if (hit) return hit;
+  var out = rows_('HoSoThieu', H_PRE).map(function (p) {
     try { p.log = JSON.parse(p.log || '[]'); } catch (e) { p.log = []; }
     p.got = Number(p.got) || 0; p.spend = Number(p.spend) || 0; p.fee = Number(p.fee) || 0;
     return p;
   }).reverse();
+  bigPut_(key, out);
+  return out;
 }
 // Chốt tiền bàn giao phần chi (trang ChotChi): mỗi dòng là một lần chốt của một nhóm trong một tuần
 var _locks = null;
@@ -650,6 +693,7 @@ function loadTypes_() {
 function writeTypes_(list) {
   var ts = sheet_('ThuTuc', H_TYPE);
   cacheClear_();
+  bumpRev_(true);
   var vals = list.filter(function (t) { return str(t.name); }).map(function (t) {
     return [str(t.name), String(Math.max(0, parseInt(t.days, 10) || 0)), str(t.group) || 'Khác', String(Math.max(0, Number(t.fee) || 0)), String(Math.max(0, Number(t.cost) || 0)), t.attach ? '1' : ''];
   });
@@ -858,7 +902,7 @@ function archiveIfDue_(cases) {
     lock.waitLock(20000);
     if (p.getProperty('lastArchive') === td) return cases;
     var cutoff = Utilities.formatDate(new Date(Date.now() - LUU_TRU_NGAY * 864e5), TZ, 'yyyy-MM-dd');
-    var fresh = loadCases_(), old = fresh.filter(function (c) { return c.status === 'DA_TRA' && c.doneDate && c.doneDate < cutoff; });
+    var fresh = readCases_(), old = fresh.filter(function (c) { return c.status === 'DA_TRA' && c.doneDate && c.doneDate < cutoff; });
     if (!old.length) { p.setProperty('lastArchive', td); return fresh; }
     // Bỏ qua hồ sơ đã có trong LuuTru (lần trước bị ngắt giữa chừng), ghi một lần cho nhanh
     var have = {}; rows_('LuuTru', H_CASE).forEach(function (c) { have[c.id] = 1; });
@@ -871,6 +915,7 @@ function archiveIfDue_(cases) {
     var sh = sheet_('HoSo', H_CASE);
     old.map(function (c) { return c._row; }).sort(function (a, b) { return b - a; }).forEach(function (r) { sh.deleteRow(r); });
     SpreadsheetApp.flush();
+    bumpRev_();          // số dòng đã đổi, bỏ bản lưu tạm cũ
     p.setProperty('lastArchive', td);
     return loadCases_();
   } finally { try { lock.releaseLock(); } catch (x) {} }
@@ -898,8 +943,10 @@ function handle_(d) {
   var t0 = Date.now();
   var me = auth_(d.token);
   var onlyB = function () { if (me.role !== 'B') throw new Error('Chỉ tài khoản toàn quyền được làm việc này'); };
-  var cases = loadCases_();
-  var pres = loadPres_();
+  // Việc nhẹ (tìm trong lưu trữ, xem nhật ký) không cần danh sách hồ sơ, khỏi đọc cho nhanh
+  var nhe = d.action === 'archive' || d.action === 'loginLog';
+  var cases = nhe ? [] : loadCases_();
+  var pres = nhe ? [] : loadPres_();
   var res = {ok: true}, changed = null;
 
   switch (d.action) {
@@ -1085,16 +1132,21 @@ function handle_(d) {
     default: throw new Error('Thao tác không hợp lệ');
   }
   var view = me.role === 'A' ? hideCost : function (x) { return x; };
+  if (res.case) res.case = view(res.case);
+  if (nhe) return res;   // việc nhẹ: trả đúng thứ app hỏi, không kèm cả danh sách
   // Chỉ gửi những hồ sơ thay đổi kể từ lần tải trước (since), kèm danh sách mã để app tự dọn hồ sơ không còn hiển thị
   var vis = viewCases(cases.map(clean_), me.role), since = Number(d.since) || 0;
   res.ids = vis.map(function (c) { return c.id; });
   res.cases = since ? vis.filter(function (c) { return Number(c.rev || 0) > since; }) : vis;
   res.delta = !!since; res.now = t0 - 120000; // lùi 2 phút: không bỏ sót thay đổi đang ghi dở lúc tải
   res.pres = viewPres(pres.map(cleanPre_), me.role);
-  res.types = loadTypes_().map(view);
-  res.cal = loadCal_();
-  if (me.role !== 'A') res.locks = loadLocks_().map(cleanLock_);
-  if (res.case) res.case = view(res.case);
-  if (me.role === 'B') res.users = users_().filter(function (x) { return x.role !== 'C'; }).map(pubUser_);
+  // Thủ tục, lịch nghỉ lễ, chốt chi, tài khoản ít khi đổi: app đã có bản mới nhất thì không gửi lại
+  res.mrev = metaRev_();
+  if (!(since && str(d.mrev) === res.mrev)) {
+    res.types = loadTypes_().map(view);
+    res.cal = loadCal_();
+    if (me.role !== 'A') res.locks = loadLocks_().map(cleanLock_);
+    if (me.role === 'B') res.users = users_().filter(function (x) { return x.role !== 'C'; }).map(pubUser_);
+  }
   return res;
 }
