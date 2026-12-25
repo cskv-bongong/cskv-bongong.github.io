@@ -35,6 +35,8 @@ node ui-test.js
 **Phải khởi động lại `server.js` trước mỗi lần chạy**: dữ liệu nằm trong bộ nhớ, chạy lại trên
 máy chủ cũ sẽ trượt vài mục vì dữ liệu của lần trước còn tồn.
 
-Hai bộ `pre-ui-test.js` (cổng 8801) và `doi-loai-ui-test.js` (cổng 8802) chạy tay theo cùng cách.
+`pre-ui-test.js` (cổng 8801), `doi-loai-ui-test.js` (8802), `ngay-popup-in-test.js` (8803) và
+`luu-ngam-ui-test.js` (8804: lưu ngầm, mất mạng, lưu hỏng) chạy tay theo cùng cách.
+Đo độ lag: xem đầu file `do-lag.js`.
 `dinh-kem/dien-thoai-test.js` cần có sẵn hồ sơ đã đính kèm file nên phải tự tải file lên trước,
 hiện chưa chạy tự động được.
