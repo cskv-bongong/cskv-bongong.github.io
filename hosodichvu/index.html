@@ -179,8 +179,8 @@ body:has(#appView:not([hidden])){padding-bottom:calc(78px + env(safe-area-inset-
     <button class="ftog" id="ftog" type="button">Lọc theo ngày và người tiếp nhận / xử lý</button>
     <div class="fbox" id="fbox" hidden>
       <label class="full">Lọc theo ngày<select id="fdk"><option value="received">Ngày tiếp nhận</option><option value="nhan">Ngày B nhận xử lý</option><option value="xong">Ngày B xử lý xong</option><option value="tra">Ngày trả kết quả</option></select></label>
-      <label>Từ ngày (ngày/tháng/năm)<input type="date" id="fda"></label>
-      <label>Đến ngày (ngày/tháng/năm)<input type="date" id="fdb"></label>
+      <label>Từ ngày (ngày/tháng/năm)<span class="ngay"><input type="date" id="fda"></span></label>
+      <label>Đến ngày (ngày/tháng/năm)<span class="ngay"><input type="date" id="fdb"></span></label>
       <label>Người tiếp nhận<select id="fby"></select></label>
       <label>Người xử lý<select id="fas"></select></label>
       <button class="b2 full" id="fclr" type="button">Bỏ lọc ngày và người</button>
@@ -394,7 +394,16 @@ input[readonly],input:disabled,select:disabled,textarea[readonly]{background:lig
 /* 17. Ô số liệu trên máy tính: rời chuột ra cũng mượt */
 .kpi3{transition:transform .15s,box-shadow .15s}
 /* 4. Hộp xác nhận việc không lùi lại được */
+/* Ô ngày: trình duyệt hiện theo ngôn ngữ của máy (máy tiếng Anh ra tháng/ngày/năm), nên giấu chữ gốc
+   và tự hiện ngày/tháng/năm. Giá trị bên trong và lịch chọn vẫn là của trình duyệt */
+.ngay{position:relative;display:block}
+.ngay input,.ngay input:disabled{color:transparent}
+.ngay input::-webkit-datetime-edit,.ngay input::-webkit-date-and-time-value{opacity:0}
+.ngay::after{content:attr(data-v);position:absolute;inset:0 44px 0 13px;display:flex;align-items:center;font-size:16px;color:var(--ink);white-space:nowrap;overflow:hidden;pointer-events:none}
+.ngay.trong::after,.ngay:has(input:disabled)::after{color:var(--mut)}
 #dlg2{max-width:460px}
+/* Màn con có cả nút quay về lẫn nút đóng hẳn */
+.dhn{display:flex;gap:6px;flex:none}
 #dlg2 .db p{margin:0;font-size:15px}
 .desktitle{display:none}
 @media (min-width:1024px){
@@ -1056,8 +1065,9 @@ function ask(title,text,okLabel,onOk){
   outOf(d);
   d.innerHTML=`<div class="dh"><div><h2>${esc(title)}</h2></div></div><div class="db"><p>${esc(text)}</p>
    <div class="row"><button class="b2" data-no>Giữ lại</button><button class="b3" data-yes>${esc(okLabel)}</button></div></div>`;
+  let an=null;d.onpointerdown=e=>{an=e.target};
   d.onclick=e=>{const y=e.target.closest('[data-yes]'),n=e.target.closest('[data-no]');
-    if(e.target===d||n){d.close();return}
+    if((e.target===d&&an===d)||n){d.close();return}
     if(y){d.close();onOk()}};
   if(!d.open)d.showModal();
   const b=d.querySelector('[data-no]');if(b)b.focus();
@@ -1247,7 +1257,7 @@ function dateOf(c,k){
   const x=(c.log||[]).slice().reverse().find(x=>pre.some(p=>String(x.text).indexOf(p)===0));
   return x?atToDate(x.at):'';
 }
-function syncFd(){$('fdk').value=fd.k;$('fda').value=fd.a;$('fdb').value=fd.b}
+function syncFd(){$('fdk').value=fd.k;$('fda').value=fd.a;$('fdb').value=fd.b;hienNgay()}
 $('ftog').onclick=()=>{$('fbox').hidden=!$('fbox').hidden};
 $('fdk').onchange=e=>{fd.k=e.target.value;render()};
 $('fda').onchange=e=>{fd.a=e.target.value;if(fd.a&&filter==='todo')filter='all';render()};
@@ -1256,6 +1266,21 @@ $('fby').onchange=e=>{fd.by=e.target.value;if(fd.by&&filter==='todo')filter='all
 $('fas').onchange=e=>{fd.as=e.target.value;if(fd.as&&filter==='todo')filter='all';render()};
 $('fclr').onclick=()=>{fd={k:fd.k,a:'',b:'',by:'',as:''};syncFd();render()};
 $('fg').onchange=e=>{fg=e.target.value;ft='';render()};
+
+// ---------- Ô ngày ----------
+// Gọi lại mỗi khi mã tự đặt giá trị ô ngày (người dùng chọn thì sự kiện input lo)
+function hienNgay(){document.querySelectorAll('.ngay').forEach(o=>{const v=o.firstElementChild.value;o.dataset.v=vnRaw(v)||'Chọn ngày';o.classList.toggle('trong',!v)})}
+const moLich=i=>{try{i.showPicker()}catch(e){}};
+const oNgay=e=>e.target.matches&&e.target.matches('.ngay input')?e.target:null;
+document.addEventListener('input',e=>{if(oNgay(e))hienNgay()});
+// Máy tính: bấm chỗ nào trong ô cũng mở lịch. Điện thoại tự mở sẵn
+document.addEventListener('click',e=>{const i=oNgay(e);if(i&&window.matchMedia('(hover:hover)').matches)moLich(i)});
+// Chữ gốc đã giấu nên không cho gõ mò theo thứ tự tháng/ngày: phím bất kỳ mở lịch, phím xóa thì bỏ ngày
+document.addEventListener('keydown',e=>{const i=oNgay(e);if(!i||e.ctrlKey||e.altKey||e.metaKey||['Tab','Escape','Shift'].includes(e.key))return;
+  e.preventDefault();
+  if(e.key==='Backspace'||e.key==='Delete'){i.value='';['input','change'].forEach(t=>i.dispatchEvent(new Event(t,{bubbles:true})))}
+  else moLich(i)});
+hienNgay();
 
 // ---------- Hộp thoại ----------
 const dlg=$('dlg');
@@ -1267,7 +1292,7 @@ function openDlg(html){
     backSel=a&&a.classList&&a.classList.contains('case')&&a.dataset.id?'.case[data-id="'+a.dataset.id+'"]':(a&&a.id?'#'+a.id:null);
   }
   outOf(dlg);
-  dlg.innerHTML=html;
+  dlg.innerHTML=html;hienNgay();
   if(!dlg.open){dlg.showModal();try{history.pushState({dlg:1},'')}catch(e){}}
   dlg.scrollTop=0;
 }
@@ -1277,12 +1302,15 @@ window.addEventListener('popstate',()=>{if(skipPop){skipPop=false;return}
   if(dlg.open)dlg.close()});
 dlg.addEventListener('close',()=>{try{if(history.state&&history.state.dlg){skipPop=true;history.back()}}catch(e){}});
 function close(){if(dlg.open)dlg.close();render()}
-dlg.addEventListener('click',e=>{if(e.target===dlg)close()});
+// Chỉ đóng khi cả nhấn lẫn thả đều ở ngoài hộp: bôi đen chữ trong ô rồi thả chuột ra ngoài không được làm mất chữ đang nhập
+let anTai=null;
+dlg.addEventListener('pointerdown',e=>{anTai=e.target});
+dlg.addEventListener('click',e=>{if(e.target===dlg&&anTai===dlg)close()});
 dlg.addEventListener('close',render);
 dlg.addEventListener('close',keepTop);
 $('dlg2').addEventListener('close',keepTop);
 dlg.addEventListener('close',()=>{if(!backSel)return;const el=document.querySelector(backSel);backSel=null;if(el)try{el.focus()}catch(e){}});
-const head=(t,s,btn='Đóng',a='close')=>`<div class="dh"><div><h2>${t}</h2><p>${s}</p></div><button class="x" data-a="${a}">${btn}</button></div>`;
+const head=(t,s,btn='Đóng',a='close')=>`<div class="dh"><div><h2>${t}</h2><p>${s}</p></div><div class="dhn"><button class="x" data-a="${a}">${btn}</button>${a==='close'?'':'<button class="x" data-a="close" aria-label="Đóng" title="Đóng">✕</button>'}</div></div>`;
 let armed=null;
 function sure(btn,key,label){if(armed===key){armed=null;return true}armed=key;btn.textContent=label;setTimeout(()=>{if(armed===key)armed=null},4000);return false}
 
@@ -1333,25 +1361,34 @@ async function renderPdf(bytes,box,msg){
     box.appendChild(cv);
     await pg.render({canvasContext:cv.getContext('2d'),viewport:vp}).promise;
   }
-  if(msg)msg.textContent=doc.numPages>n?'Chỉ xem được '+n+' trang đầu trong '+doc.numPages+' trang. Mở trên máy tính để xem đủ và in.':'';
+  if(msg)msg.textContent=doc.numPages>n?'Chỉ xem được '+n+' trang đầu trong '+doc.numPages+' trang. '+(window.Capacitor?'Mở trên máy tính để xem đủ.':'Bấm Tải về để xem đủ.'):'';
 }
-// Trong bản APK và trên điện thoại: mở cửa sổ mới sẽ không có nút quay lại, nên xem file ngay trong app
-const inApp=()=>!!window.Capacitor||!window.matchMedia('(min-width:1024px)').matches;
+// In ngay trong app qua một khung ẩn, không mở cửa sổ mới
+function inTrongApp(f){
+  const cu=$('khungIn');if(cu)cu.remove();
+  const k=document.createElement('iframe');k.id='khungIn';k.title='In file';
+  k.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+  k.onload=()=>{try{k.contentWindow.focus();k.contentWindow.print()}catch(e){toast('Trình duyệt này không in thẳng được, hãy bấm Tải về rồi mở file để in')}};
+  if(f.mime==='application/pdf')k.src=f.url;
+  else k.srcdoc='<style>@page{margin:8mm}body{margin:0}img{display:block;width:100%;height:100vh;object-fit:contain}</style><img src="'+f.url+'">';
+  document.body.appendChild(k);
+}
+// Bản APK in qua phần in của Android (InHoSo); trình duyệt in được ảnh, còn PDF chỉ khi có sẵn trình xem PDF
+const inDuoc=f=>window.Capacitor?!!window.InHoSo:f.mime!=='application/pdf'||!!navigator.pdfViewerEnabled;
 async function viewInApp(id,fid,name){
   // Bản APK không tải file về máy được (khung web của app không có chỗ lưu) nhưng in được qua phần in của Android
   const back=`<div class="row" id="fvNut"><button class="b2" data-a="back">Quay lại hồ sơ</button>${window.Capacitor?'':`<button class="b2" data-a="dlFile" data-f="${esc(fid)}">Tải về</button>`}</div>`;
-  openDlg(head(esc(name||'File kết quả'),'File kết quả của hồ sơ','Quay lại','back')+`<div class="db"><p class="hint" id="fvMsg">Đang tải file…</p><div id="fvBox"></div>${back}</div>`);
+  openDlg(head(esc(name||'File kết quả'),'File kết quả của hồ sơ','Quay lại','back')+`<div class="db">${back}<p class="hint" id="fvMsg">Đang tải file…</p><div id="fvBox"></div></div>`);
   let f;fileDangXem=null;
   try{f=await fileBlob(id,fid)}
   catch(err){const m=$('fvMsg');if(m)m.textContent='Không tải được file: '+err.message;return}
   const box=$('fvBox'),msg=$('fvMsg');if(!box)return; // người dùng đã bấm quay lại
   fileDangXem=f;
-  // Bản app mới có phần in của Android: in được ra máy in cùng wifi
-  if(window.InHoSo&&$('fvNut'))$('fvNut').insertAdjacentHTML('afterbegin','<button class="b1" data-a="inFile">In</button>');
+  if(inDuoc(f)&&$('fvNut'))$('fvNut').insertAdjacentHTML('afterbegin','<button class="b1" data-a="inFile">In</button>');
   if(f.mime==='application/pdf'){
     msg.textContent='Đang mở file PDF…';
     try{await renderPdf(f.bytes.slice(),box,msg)}
-    catch(err){if(document.body.contains(box))msg.textContent='Không mở được file PDF: '+err.message+'. Anh mở hồ sơ này trên máy tính để xem và in.'}
+    catch(err){if(document.body.contains(box))msg.textContent='Không mở được file PDF: '+err.message+(window.Capacitor?'. Hãy mở hồ sơ này trên máy tính để xem và in.':'. Hãy bấm Tải về rồi mở file.')}
   }else{
     msg.textContent='';
     box.innerHTML=`<img src="${f.url}" alt="${esc(f.name)}" style="width:100%;border-radius:12px;background:#fff">`;
@@ -1420,7 +1457,7 @@ function form(id,preId){
    <label>Họ tên người nộp *<input name="name" required value="${esc(base.name)}" autocomplete="off"></label>
    ${/* hồ sơ cũ chưa có SĐT: không bắt buộc, để sửa được họ tên và ghi chú */''}
    <label>Số điện thoại ${c&&!cleanPhone(c.phone)?'':'*'}<input name="phone" type="tel" inputmode="tel" ${c&&!cleanPhone(c.phone)?'':'required'} autocomplete="off" placeholder="Ví dụ 0905123456" value="${esc(base.phone)}">${c&&!cleanPhone(c.phone)?'<span class="hint">Hồ sơ cũ chưa có số điện thoại. Nhập được thì tốt, để trống vẫn lưu được.</span>':''}</label>
-   <div class="row"><label>Ngày tiếp nhận * (ngày/tháng/năm)<input name="received" type="date" required value="${esc(c?c.received:today())}" ${c?'disabled':`min="${addDays(today(),-LUI_NGAY)}" max="${today()}"`}></label><label>Hạn trả kết quả (ngày/tháng/năm)<input name="due" type="date" value="${esc(c?c.due:addWorkdays(today(),t0.days,cal))}" disabled><span class="hint">Tự tính theo ngày làm việc</span></label></div>
+   <div class="row"><label>Ngày tiếp nhận * (ngày/tháng/năm)<span class="ngay"><input name="received" type="date" required value="${esc(c?c.received:today())}" ${c?'disabled':`min="${addDays(today(),-LUI_NGAY)}" max="${today()}"`}></span></label><label>Hạn trả kết quả (ngày/tháng/năm)<span class="ngay"><input name="due" type="date" value="${esc(c?c.due:addWorkdays(today(),t0.days,cal))}" disabled></span><span class="hint">Tự tính theo ngày làm việc</span></label></div>
    <div class="feeBox" id="feeBox"></div>
    <p class="hint" style="margin:0">${c?(doiType?'Đổi được thủ tục sang thủ tục khác <b>trong cùng nhóm</b>: hạn trả tính lại từ ngày tiếp nhận theo thủ tục mới, tiền nhận và tiền chi lấy theo bảng giá mới. Không đổi được mã hồ sơ, nhóm thủ tục và ngày tiếp nhận.':'Không đổi được mã hồ sơ, thủ tục, ngày tiếp nhận và hạn trả sau khi tạo.'):'Mã hồ sơ tự cấp theo ngày tiếp nhận (số chính thức có khi lưu). Hạn trả tính theo <b>ngày làm việc</b> (trừ thứ Bảy, Chủ nhật, ngày lễ) và không sửa được sau khi lưu. Ngày tiếp nhận lùi tối đa '+LUI_NGAY+' ngày.'}</p>
    <label class="wide">Ghi chú<textarea name="note">${esc(c&&c.note)}</textarea></label>
@@ -1433,7 +1470,7 @@ function form(id,preId){
   const recalc=()=>{const t=types.find(x=>x.name===f.type.value);
     if(t&&isYmd(f.received.value)&&!c){f.due.value=addWorkdays(f.received.value,t.days,cal);f.code.value=nextCode(cases,f.received.value)}
     if(t&&doiType&&isYmd(c.received))f.due.value=addWorkdays(c.received,t.days,cal);
-    showFee()};
+    hienNgay();showFee()};
   const fillTypes=()=>{const g=f.group.value;f.type.innerHTML=types.filter(t=>(t.group||'Khác')===g).map(t=>`<option ${base.type===t.name?'selected':''}>${esc(t.name)}</option>`).join('')||(base.type?`<option selected>${esc(base.type)}</option>`:'')};
   fillTypes();showFee();
   if(!c){f.group.onchange=()=>{fillTypes();recalc()};f.type.onchange=recalc;f.received.onchange=recalc;recalc()}
@@ -1580,7 +1617,7 @@ function report(){
   const ontime=T.ret-T.late;
   openDlg(head('Báo cáo thống kê',lbl)+`<div class="db">
    <div class="rp-mode">${[['day','Theo ngày'],['week','Theo tuần'],['range','Khoảng ngày']].map(([k,l])=>`<button data-a="rpMode" data-k="${k}" class="${rp.mode===k?'on':''}">${l}</button>`).join('')}</div>
-   ${rp.mode==='range'?`<div class="rp-range"><label>Từ ngày (ngày/tháng/năm)<input type="date" id="rpA" value="${esc(A)}"></label><label>Đến ngày (ngày/tháng/năm)<input type="date" id="rpB" value="${esc(Bd)}"></label></div><button class="b2" data-a="rpApply">Xem báo cáo</button>`
+   ${rp.mode==='range'?`<div class="rp-range"><label>Từ ngày (ngày/tháng/năm)<span class="ngay"><input type="date" id="rpA" value="${esc(A)}"></span></label><label>Đến ngày (ngày/tháng/năm)<span class="ngay"><input type="date" id="rpB" value="${esc(Bd)}"></span></label></div><button class="b2" data-a="rpApply">Xem báo cáo</button>`
    :`<div class="rp-nav"><button data-a="rpStep" data-k="-1" aria-label="Kỳ trước">‹ Trước</button><span class="lbl">${lbl}</span><button data-a="rpStep" data-k="1" aria-label="Kỳ sau">Sau ›</button></div>`}
    <h3 style="font-size:16px">Tiền theo bảng giá thủ tục (theo ngày tiếp nhận)</h3>
    <div class="kpi"><div class="m"><span>Tổng nhận</span><b>${money(T.fee)}</b></div><div><span>Tổng chi</span><b>${money(T.cost)}</b></div><div class="m"><span>Chênh lệch</span><b>${money(T.fee-T.cost)}</b></div></div>
@@ -1815,28 +1852,9 @@ dlg.addEventListener('click',async e=>{
       await call('upload',{id,files});toast('Đã đính kèm '+files.length+' file');detail(id);return}
     if(a==='delFile'){if(sure(b,'df'+b.dataset.f,'Bấm lần nữa để bỏ')){await call('delFile',{id,fid:b.dataset.f});quenFile(b.dataset.f);toast('Đã bỏ file đính kèm');detail(id)}return}
     if(a==='viewFile'){const cv=cases.find(x=>x.id===id),fv=filesOf(cv).find(x=>x.fid===b.dataset.f)||{};
-      if(inApp())return viewInApp(id,b.dataset.f,fv.name);
-      const w=window.open('','_blank'); // trên máy tính: mở cửa sổ ngay khi người dùng bấm, nếu chờ tải xong mới mở sẽ bị chặn
-      if(!w)throw new Error('Trình duyệt đang chặn mở cửa sổ mới. Hãy bấm "Tải về" rồi mở file để in.');
-      w.document.write('<!doctype html><meta charset="utf-8"><title>Đang mở file…</title><p style="font:16px system-ui,sans-serif;padding:24px">Đang tải file…</p>');
-      try{const f=await fileBlob(id,b.dataset.f),pdf=f.mime==='application/pdf';
-        w.document.open();
-        w.document.write('<!doctype html><meta charset="utf-8"><title>'+esc(f.name)+'</title>'
-          +'<style>body{margin:0;background:#fff;font:15px system-ui,-apple-system,sans-serif}'
-          +'.bar{display:flex;gap:10px;align-items:center;padding:8px 12px;background:#0b4f9c;color:#fff}'
-          +'.bar b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
-          +'.bar button,.bar a{font:inherit;padding:6px 14px;border-radius:8px;border:0;background:#fff;color:#0b4f9c;text-decoration:none;cursor:pointer}'
-          +'iframe{border:0;width:100%;height:calc(100vh - 49px);display:block}img{width:100%}'
-          +'@media print{.bar{display:none}@page{margin:8mm}}</style>'
-          +'<div class="bar"><button onclick="inFile()">In</button><a download="'+esc(f.name)+'" href="'+f.url+'">Tải về</a><b>'+esc(f.name)+'</b></div>'
-          +(pdf?'<iframe src="'+f.url+'"></iframe>':'<img src="'+f.url+'">')
-          +'<scr'+'ipt>function inFile(){try{var i=document.querySelector("iframe");if(i&&i.contentWindow){i.contentWindow.focus();i.contentWindow.print();return}}catch(e){}window.focus();window.print()}'
-          +(pdf?'':'window.addEventListener("load",function(){window.focus();window.print()});')+'</scr'+'ipt>');
-        w.document.close();
-      }catch(e){try{w.close()}catch(x){}throw e}
-      return}
-    if(a==='inFile'){if(!window.InHoSo)throw new Error('Bản app này chưa in được, hãy cài lại app bản mới');
-      if(!fileDangXem)throw new Error('Chưa mở được file');
+      return viewInApp(id,b.dataset.f,fv.name)}
+    if(a==='inFile'){if(!fileDangXem)throw new Error('Chưa mở được file');
+      if(!window.InHoSo){inTrongApp(fileDangXem);return}
       window.InHoSo.inFile(fileDangXem.name,fileDangXem.mime,fileDangXem.b64);
       toast('Đang mở hộp thoại in của điện thoại');return}
     if(a==='dlFile'){const f=await fileBlob(id,b.dataset.f),el=document.createElement('a');

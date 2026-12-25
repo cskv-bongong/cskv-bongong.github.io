@@ -57,16 +57,17 @@ const out=[];const log=(ok,n,i)=>out.push((ok?'PASS ':'FAIL ')+n+(i!==undefined&
  log(!!g2&&g2.m==='application/pdf','APK: in PDF gửi đúng file PDF gốc',JSON.stringify(g2));
  log(!q.errs.length,'APK: không lỗi JS',q.errs.join(' | '));
 
- // ===== Máy tính: vẫn mở tab mới =====
+ // ===== Máy tính: cũng xem ngay trong app =====
  const c2=await br.newContext({viewport:{width:1280,height:900}});
  const d=await c2.newPage();d.errs=[];d.on('pageerror',e=>d.errs.push(e.message));
  await d.goto(U);
  await d.fill('[name=username]','quantri');await d.fill('[name=password]','quantri123');await d.click('#loginBtn');
  await d.waitForSelector('#appView:not([hidden])');await d.waitForTimeout(600);
  await d.click('.case:has-text("Nguyễn Văn Án")');await d.waitForTimeout(400);
- const [pop]=await Promise.all([c2.waitForEvent('page',{timeout:8000}).catch(()=>null),d.click('button[data-a="viewFile"]')]);
- log(!!pop,'Máy tính: vẫn mở cửa sổ xem file');
- if(pop){await pop.waitForTimeout(1200);const h=await pop.content();log(/img src="blob:/.test(h),'Máy tính: ảnh hiện trong cửa sổ mới');await pop.close()}
+ let moCuaSo=0;c2.on('page',()=>moCuaSo++);
+ await d.click('button[data-a="viewFile"]');await d.waitForTimeout(1500);
+ log(await d.isVisible('#fvBox img[src^="blob:"]'),'Máy tính: ảnh hiện ngay trong app');
+ log(!moCuaSo,'Máy tính: không mở cửa sổ mới');
  log(!d.errs.length,'Máy tính: không lỗi JS',d.errs.join(' | '));
  await br.close();
  console.log(out.join('\n'));
