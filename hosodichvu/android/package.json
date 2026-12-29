@@ -8,6 +8,6 @@
     "@capacitor/core": "8.6.3"
   },
   "overrides": {
-    "tar": "^8.1.4"
+    "tar": "^8.2.3"
   }
 }
